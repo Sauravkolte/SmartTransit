@@ -37,6 +37,7 @@ public class TelemetryService {
     private final RedisTemplate<String, Object> redisTemplate;
     private final SimpMessagingTemplate messagingTemplate;
     private final ObjectMapper objectMapper;
+    private final com.smarttransit.eta.service.EtaCalculationService etaCalculationService;
 
     public TelemetryService(BusLocationRepository busLocationRepository,
                             GpsLogRepository gpsLogRepository,
@@ -45,7 +46,8 @@ public class TelemetryService {
                             DriverRepository driverRepository,
                             RedisTemplate<String, Object> redisTemplate,
                             SimpMessagingTemplate messagingTemplate,
-                            ObjectMapper objectMapper) {
+                            ObjectMapper objectMapper,
+                            @org.springframework.context.annotation.Lazy com.smarttransit.eta.service.EtaCalculationService etaCalculationService) {
         this.busLocationRepository = busLocationRepository;
         this.gpsLogRepository = gpsLogRepository;
         this.busRepository = busRepository;
@@ -54,6 +56,7 @@ public class TelemetryService {
         this.redisTemplate = redisTemplate;
         this.messagingTemplate = messagingTemplate;
         this.objectMapper = objectMapper;
+        this.etaCalculationService = etaCalculationService;
     }
 
     @Transactional
@@ -177,6 +180,15 @@ public class TelemetryService {
 
         // 10. Broadcast via WebSocket STOMP
         broadcastLocation(liveDto);
+
+        // 11. Dynamic ETA recalculation for active trip
+        if (tripId != null) {
+            try {
+                etaCalculationService.calculateTripEta(tripId);
+            } catch (Exception e) {
+                log.debug("ETA calculation skipped for trip {}: {}", tripId, e.getMessage());
+            }
+        }
 
         return liveDto;
     }
