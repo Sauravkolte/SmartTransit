@@ -1,0 +1,33 @@
+-- ============================================================
+-- SmartTransit - Complete Database Schema Reference
+-- ============================================================
+-- This file is a READ-ONLY reference of the complete schema.
+-- Actual migrations are managed by Flyway in:
+--   backend/src/main/resources/db/migration/
+--
+-- DO NOT run this file directly against the database.
+-- Use Flyway migrations instead.
+-- ============================================================
+--
+-- Migration Files:
+--   V1  - Core tables (users, roles, user_roles, passengers)
+--   V2  - Fleet tables (buses, drivers)
+--   V3  - Route tables (routes, stops, route_stops)
+--   V4  - Trip and tracking (trips, bus_locations, gps_logs)
+--   V5  - Assignment tables (driver_assignments, bus_assignments)
+--   V6  - Management tables (maintenance_records, emergency_alerts)
+--   V7  - Communication tables (notifications, favorites, feedback)
+--   V8  - System tables (audit_logs, system_settings)
+--   V9  - Performance indexes (all tables)
+--   V10 - Seed roles
+--   V11 - Seed admin user
+--   V12 - Seed sample data
+--
+-- Total Tables: 21
+-- ============================================================
+
+-- To apply all migrations, start the Spring Boot backend:
+--   cd backend && mvn spring-boot:run
+--
+-- Or manually run each V*.sql file in order against PostgreSQL.
+-- ============================================================
