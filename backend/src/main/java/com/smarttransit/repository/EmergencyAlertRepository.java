@@ -29,4 +29,10 @@ public interface EmergencyAlertRepository extends JpaRepository<EmergencyAlert, 
     List<EmergencyAlert> findByDriverIdOrderByCreatedAtDesc(UUID driverId);
 
     long countByResolvedFalse();
+
+    long countByResolved(boolean resolved);
+
+    long countBySeverity(AlertSeverity severity);
+
+    long countByAlertType(AlertType alertType);
 }

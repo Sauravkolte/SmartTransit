@@ -37,4 +37,8 @@ public interface RouteRepository extends JpaRepository<Route, UUID> {
 
     @Query("SELECT DISTINCT r FROM Route r JOIN r.routeStops rs WHERE rs.stop.id = :stopId AND r.deleted = false AND r.status = :status")
     List<Route> findRoutesPassingThroughStop(@Param("stopId") UUID stopId, @Param("status") RouteStatus status);
+
+    long countByStatusAndDeletedFalse(RouteStatus status);
+
+    long countByDeletedFalse();
 }

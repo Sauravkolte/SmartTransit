@@ -44,4 +44,8 @@ public interface StopRepository extends JpaRepository<Stop, UUID> {
             "sin(radians(:lat)) * sin(radians(s.latitude)))))) ASC",
             nativeQuery = true)
     List<Stop> findNearbyStops(@Param("lat") double lat, @Param("lon") double lon, @Param("radiusKm") double radiusKm);
+
+    long countByDeletedFalse();
+
+    long countByStatusAndDeletedFalse(StopStatus status);
 }

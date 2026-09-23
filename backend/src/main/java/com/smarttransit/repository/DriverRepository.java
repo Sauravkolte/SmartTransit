@@ -38,4 +38,8 @@ public interface DriverRepository extends JpaRepository<Driver, UUID> {
             "u.phone LIKE CONCAT('%', :query, '%') OR " +
             "LOWER(d.licenseNumber) LIKE LOWER(CONCAT('%', :query, '%')))")
     Page<Driver> searchDrivers(@Param("query") String query, Pageable pageable);
+
+    long countByDeletedFalse();
+
+    long countByStatusAndDeletedFalse(DriverStatus status);
 }

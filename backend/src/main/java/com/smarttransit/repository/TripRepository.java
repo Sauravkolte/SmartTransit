@@ -56,4 +56,12 @@ public interface TripRepository extends JpaRepository<Trip, UUID> {
     @Query("SELECT t FROM Trip t WHERE t.route.id = :routeId AND t.status IN ('SCHEDULED', 'IN_PROGRESS') " +
             "ORDER BY t.scheduledStartTime ASC")
     List<Trip> findUpcomingTripsForRoute(@Param("routeId") UUID routeId);
+
+    long countByStatus(TripStatus status);
+
+    long countByScheduledStartTimeBetween(LocalDateTime start, LocalDateTime end);
+
+    long countByStatusAndScheduledStartTimeBetween(TripStatus status, LocalDateTime start, LocalDateTime end);
+
+    List<Trip> findByScheduledStartTimeBetween(LocalDateTime start, LocalDateTime end);
 }

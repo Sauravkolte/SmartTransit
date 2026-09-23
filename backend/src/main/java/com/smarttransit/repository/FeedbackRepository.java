@@ -38,4 +38,10 @@ public interface FeedbackRepository extends JpaRepository<Feedback, UUID> {
 
     @Query("SELECT COUNT(f) FROM Feedback f WHERE f.driver.id = :driverId")
     long countByDriverId(@Param("driverId") UUID driverId);
+
+    @Query("SELECT AVG(f.rating) FROM Feedback f")
+    Double getOverallAverageRating();
+
+    @Query("SELECT f.rating, COUNT(f) FROM Feedback f GROUP BY f.rating ORDER BY f.rating DESC")
+    List<Object[]> getRatingDistribution();
 }

@@ -19,4 +19,7 @@ public interface FavoriteRepository extends JpaRepository<Favorite, UUID> {
     boolean existsByUserIdAndEntityTypeAndEntityId(UUID userId, FavoriteEntityType entityType, UUID entityId);
 
     void deleteByUserIdAndEntityTypeAndEntityId(UUID userId, FavoriteEntityType entityType, UUID entityId);
+
+    @org.springframework.data.jpa.repository.Query("SELECT f.entityType, f.entityId, COUNT(f) FROM Favorite f GROUP BY f.entityType, f.entityId ORDER BY COUNT(f) DESC")
+    List<Object[]> getTopFavorites();
 }

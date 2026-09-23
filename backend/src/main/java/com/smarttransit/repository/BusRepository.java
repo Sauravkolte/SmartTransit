@@ -41,4 +41,12 @@ public interface BusRepository extends JpaRepository<Bus, UUID> {
             "LOWER(b.model) LIKE LOWER(CONCAT('%', :query, '%')) OR " +
             "LOWER(b.manufacturer) LIKE LOWER(CONCAT('%', :query, '%')))")
     Page<Bus> searchBuses(@Param("query") String query, Pageable pageable);
+
+    long countByDeletedFalse();
+
+    long countByStatusAndDeletedFalse(BusStatus status);
+
+    long countByBusTypeAndDeletedFalse(BusType busType);
+
+    long countByFuelTypeAndDeletedFalse(com.smarttransit.entity.FuelType fuelType);
 }
