@@ -29,7 +29,7 @@ INSERT INTO stops (id, stop_name, stop_code, latitude, longitude, address, landm
     ('a1000000-0000-0000-0000-000000000017', 'Aurangpura',              'AURGPR',   19.8900, 75.3160, 'Aurangpura, Aurangabad', 'Aurangpura Gate', 'ACTIVE'),
     ('a1000000-0000-0000-0000-000000000018', 'City Chowk',              'CTYCHK',   19.8940, 75.3220, 'City Chowk, Aurangabad', 'City Chowk Center', 'ACTIVE'),
     ('a1000000-0000-0000-0000-000000000019', 'TV Center',               'TVCTR',    19.8830, 75.3480, 'TV Center, Aurangabad', 'Doordarshan Kendra', 'ACTIVE'),
-    ('a1000000-0000-0000-0000-000000000020', 'Airport Road',            'AIRRD',    19.8620, 75.3980, 'Airport Road, Aurangabad', 'Airport Chowk', 'ACTIVE');
+    ('a1000000-0000-0000-0000-000000000020', 'Airport Road',            'AIRRD',    19.8620, 75.3980, 'Airport Road, Aurangabad', 'Airport Chowk', 'ACTIVE') ON CONFLICT DO NOTHING;
 
 -- ========================
 -- Sample Routes
@@ -39,7 +39,7 @@ INSERT INTO routes (id, route_number, route_name, source, destination, descripti
     ('b1000000-0000-0000-0000-000000000002', '102',  'CIDCO - Central Bus Stand',      'CIDCO Bus Stand',   'Central Bus Stand',  'CIDCO to CBS via Gulmandi and Osmanpura', 9.2, 40, 'ACTIVE', '#059669'),
     ('b1000000-0000-0000-0000-000000000003', '205',  'Jalna Road - Waluj MIDC',        'Jalna Road',        'Waluj MIDC',         'Industrial route connecting Jalna Road to Waluj MIDC', 12.0, 50, 'ACTIVE', '#DC2626'),
     ('b1000000-0000-0000-0000-000000000004', '301',  'City Chowk - Airport',           'City Chowk',        'Airport Road',       'City center to Airport via TV Center', 10.5, 45, 'ACTIVE', '#D97706'),
-    ('b1000000-0000-0000-0000-000000000005', '150',  'Satara - CBS Circular',          'Satara Parisar',    'Central Bus Stand',  'Circular route covering major city areas', 14.0, 55, 'ACTIVE', '#7C3AED');
+    ('b1000000-0000-0000-0000-000000000005', '150',  'Satara - CBS Circular',          'Satara Parisar',    'Central Bus Stand',  'Circular route covering major city areas', 14.0, 55, 'ACTIVE', '#7C3AED') ON CONFLICT DO NOTHING;
 
 -- ========================
 -- Route Stops (ordered stops for each route)
@@ -53,7 +53,7 @@ INSERT INTO route_stops (route_id, stop_id, sequence_number, distance_from_start
     ('b1000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000003', 4, 4.5, 18),    -- Mondha
     ('b1000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000004', 5, 5.8, 23),    -- Gulmandi
     ('b1000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000014', 6, 6.5, 27),    -- Connaught Place
-    ('b1000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000005', 7, 8.5, 35);    -- Railway Station
+    ('b1000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000005', 7, 8.5, 35) ON CONFLICT DO NOTHING;    -- Railway Station
 
 -- Route 102: CIDCO → Central Bus Stand
 INSERT INTO route_stops (route_id, stop_id, sequence_number, distance_from_start_km, estimated_time_from_start_min) VALUES
@@ -62,7 +62,7 @@ INSERT INTO route_stops (route_id, stop_id, sequence_number, distance_from_start
     ('b1000000-0000-0000-0000-000000000002', 'a1000000-0000-0000-0000-000000000004', 3, 5.5, 22),    -- Gulmandi
     ('b1000000-0000-0000-0000-000000000002', 'a1000000-0000-0000-0000-000000000016', 4, 6.5, 27),    -- Osmanpura
     ('b1000000-0000-0000-0000-000000000002', 'a1000000-0000-0000-0000-000000000011', 5, 7.8, 33),    -- Cantonment
-    ('b1000000-0000-0000-0000-000000000002', 'a1000000-0000-0000-0000-000000000006', 6, 9.2, 40);    -- Central Bus Stand
+    ('b1000000-0000-0000-0000-000000000002', 'a1000000-0000-0000-0000-000000000006', 6, 9.2, 40) ON CONFLICT DO NOTHING;    -- Central Bus Stand
 
 -- Route 205: Jalna Road → Waluj MIDC
 INSERT INTO route_stops (route_id, stop_id, sequence_number, distance_from_start_km, estimated_time_from_start_min) VALUES
@@ -70,7 +70,7 @@ INSERT INTO route_stops (route_id, stop_id, sequence_number, distance_from_start
     ('b1000000-0000-0000-0000-000000000003', 'a1000000-0000-0000-0000-000000000008', 2, 3.0, 12),    -- Beed Bypass
     ('b1000000-0000-0000-0000-000000000003', 'a1000000-0000-0000-0000-000000000002', 3, 5.5, 22),    -- Kranti Chowk
     ('b1000000-0000-0000-0000-000000000003', 'a1000000-0000-0000-0000-000000000006', 4, 8.0, 35),    -- Central Bus Stand
-    ('b1000000-0000-0000-0000-000000000003', 'a1000000-0000-0000-0000-000000000010', 5, 12.0, 50);   -- Waluj MIDC
+    ('b1000000-0000-0000-0000-000000000003', 'a1000000-0000-0000-0000-000000000010', 5, 12.0, 50) ON CONFLICT DO NOTHING;   -- Waluj MIDC
 
 -- Route 301: City Chowk → Airport
 INSERT INTO route_stops (route_id, stop_id, sequence_number, distance_from_start_km, estimated_time_from_start_min) VALUES
@@ -79,7 +79,7 @@ INSERT INTO route_stops (route_id, stop_id, sequence_number, distance_from_start
     ('b1000000-0000-0000-0000-000000000004', 'a1000000-0000-0000-0000-000000000002', 3, 3.0, 12),    -- Kranti Chowk
     ('b1000000-0000-0000-0000-000000000004', 'a1000000-0000-0000-0000-000000000019', 4, 5.5, 22),    -- TV Center
     ('b1000000-0000-0000-0000-000000000004', 'a1000000-0000-0000-0000-000000000007', 5, 7.0, 30),    -- Jalna Road
-    ('b1000000-0000-0000-0000-000000000004', 'a1000000-0000-0000-0000-000000000020', 6, 10.5, 45);   -- Airport Road
+    ('b1000000-0000-0000-0000-000000000004', 'a1000000-0000-0000-0000-000000000020', 6, 10.5, 45) ON CONFLICT DO NOTHING;   -- Airport Road
 
 -- Route 150: Satara → CBS Circular
 INSERT INTO route_stops (route_id, stop_id, sequence_number, distance_from_start_km, estimated_time_from_start_min) VALUES
@@ -91,7 +91,7 @@ INSERT INTO route_stops (route_id, stop_id, sequence_number, distance_from_start
     ('b1000000-0000-0000-0000-000000000005', 'a1000000-0000-0000-0000-000000000003', 6, 8.0, 32),    -- Mondha
     ('b1000000-0000-0000-0000-000000000005', 'a1000000-0000-0000-0000-000000000002', 7, 10.0, 40),   -- Kranti Chowk
     ('b1000000-0000-0000-0000-000000000005', 'a1000000-0000-0000-0000-000000000012', 8, 11.5, 45),   -- Pundliknagar
-    ('b1000000-0000-0000-0000-000000000005', 'a1000000-0000-0000-0000-000000000006', 9, 14.0, 55);   -- Central Bus Stand
+    ('b1000000-0000-0000-0000-000000000005', 'a1000000-0000-0000-0000-000000000006', 9, 14.0, 55) ON CONFLICT DO NOTHING;   -- Central Bus Stand
 
 -- ========================
 -- Sample Buses
@@ -104,7 +104,7 @@ INSERT INTO buses (id, registration_number, bus_number, bus_type, capacity, manu
     ('c1000000-0000-0000-0000-000000000005', 'MH-20-EF-3001', 'CSB-150', 'STANDARD',  52, 'Tata Motors',    'Starbus EV',     2024, 'ELECTRIC', 'ACTIVE'),
     ('c1000000-0000-0000-0000-000000000006', 'MH-20-EF-3002', 'CSB-103', 'DELUXE',    40, 'Volvo',          'B7RLE',          2023, 'DIESEL',   'INACTIVE'),
     ('c1000000-0000-0000-0000-000000000007', 'MH-20-GH-4001', 'CSB-206', 'STANDARD',  52, 'Ashok Leyland',  'Lynx Urban',     2022, 'CNG',      'MAINTENANCE'),
-    ('c1000000-0000-0000-0000-000000000008', 'MH-20-GH-4002', 'CSB-302', 'MINI',      28, 'Force Motors',   'Traveller 26',   2020, 'DIESEL',   'ACTIVE');
+    ('c1000000-0000-0000-0000-000000000008', 'MH-20-GH-4002', 'CSB-302', 'MINI',      28, 'Force Motors',   'Traveller 26',   2020, 'DIESEL',   'ACTIVE') ON CONFLICT DO NOTHING;
 
 -- ========================
 -- Sample Driver Users & Profiles
@@ -117,7 +117,7 @@ INSERT INTO users (id, email, password_hash, name, phone, status, email_verified
     ('d1000000-0000-0000-0000-000000000002', 'sunil.jadhav@smarttransit.com',   '$2a$12$8K8wFkL0RM5CjV3z5fXVm.Y7G3b4FQER0qVxR7OeJf.0gHkW2cKYi', 'Sunil Jadhav',   '+919876543002', 'ACTIVE', TRUE),
     ('d1000000-0000-0000-0000-000000000003', 'manoj.deshmukh@smarttransit.com', '$2a$12$8K8wFkL0RM5CjV3z5fXVm.Y7G3b4FQER0qVxR7OeJf.0gHkW2cKYi', 'Manoj Deshmukh', '+919876543003', 'ACTIVE', TRUE),
     ('d1000000-0000-0000-0000-000000000004', 'amit.shinde@smarttransit.com',    '$2a$12$8K8wFkL0RM5CjV3z5fXVm.Y7G3b4FQER0qVxR7OeJf.0gHkW2cKYi', 'Amit Shinde',    '+919876543004', 'ACTIVE', TRUE),
-    ('d1000000-0000-0000-0000-000000000005', 'vikram.kulkarni@smarttransit.com','$2a$12$8K8wFkL0RM5CjV3z5fXVm.Y7G3b4FQER0qVxR7OeJf.0gHkW2cKYi', 'Vikram Kulkarni', '+919876543005', 'ACTIVE', TRUE);
+    ('d1000000-0000-0000-0000-000000000005', 'vikram.kulkarni@smarttransit.com','$2a$12$8K8wFkL0RM5CjV3z5fXVm.Y7G3b4FQER0qVxR7OeJf.0gHkW2cKYi', 'Vikram Kulkarni', '+919876543005', 'ACTIVE', TRUE) ON CONFLICT DO NOTHING;
 
 -- Assign ROLE_DRIVER to all driver users
 INSERT INTO user_roles (user_id, role_id)
@@ -139,7 +139,7 @@ INSERT INTO drivers (id, user_id, license_number, license_expiry, address, joini
     ('e1000000-0000-0000-0000-000000000002', 'd1000000-0000-0000-0000-000000000002', 'MH2020190054321', '2026-12-20', 'Pundliknagar, Aurangabad',   '2019-08-01', 7, 'AVAILABLE', 'c1000000-0000-0000-0000-000000000002'),
     ('e1000000-0000-0000-0000-000000000003', 'd1000000-0000-0000-0000-000000000003', 'MH2020220098765', '2028-03-10', 'Satara Parisar, Aurangabad', '2022-01-10', 4, 'AVAILABLE', 'c1000000-0000-0000-0000-000000000003'),
     ('e1000000-0000-0000-0000-000000000004', 'd1000000-0000-0000-0000-000000000004', 'MH2020210067890', '2027-09-30', 'Waluj, Aurangabad',          '2021-06-20', 5, 'AVAILABLE', 'c1000000-0000-0000-0000-000000000004'),
-    ('e1000000-0000-0000-0000-000000000005', 'd1000000-0000-0000-0000-000000000005', 'MH2020230011111', '2029-01-15', 'Jalna Road, Aurangabad',     '2023-02-01', 3, 'AVAILABLE', 'c1000000-0000-0000-0000-000000000005');
+    ('e1000000-0000-0000-0000-000000000005', 'd1000000-0000-0000-0000-000000000005', 'MH2020230011111', '2029-01-15', 'Jalna Road, Aurangabad',     '2023-02-01', 3, 'AVAILABLE', 'c1000000-0000-0000-0000-000000000005') ON CONFLICT DO NOTHING;
 
 -- ========================
 -- Sample Passenger Users
@@ -148,7 +148,7 @@ INSERT INTO drivers (id, user_id, license_number, license_expiry, address, joini
 
 INSERT INTO users (id, email, password_hash, name, phone, status, email_verified) VALUES
     ('f1000000-0000-0000-0000-000000000001', 'passenger1@example.com', '$2a$12$8K8wFkL0RM5CjV3z5fXVm.Y7G3b4FQER0qVxR7OeJf.0gHkW2cKYi', 'Priya Sharma',    '+919876543101', 'ACTIVE', TRUE),
-    ('f1000000-0000-0000-0000-000000000002', 'passenger2@example.com', '$2a$12$8K8wFkL0RM5CjV3z5fXVm.Y7G3b4FQER0qVxR7OeJf.0gHkW2cKYi', 'Rahul Mahajan',   '+919876543102', 'ACTIVE', TRUE);
+    ('f1000000-0000-0000-0000-000000000002', 'passenger2@example.com', '$2a$12$8K8wFkL0RM5CjV3z5fXVm.Y7G3b4FQER0qVxR7OeJf.0gHkW2cKYi', 'Rahul Mahajan',   '+919876543102', 'ACTIVE', TRUE) ON CONFLICT DO NOTHING;
 
 INSERT INTO user_roles (user_id, role_id)
 SELECT u.id, r.id
@@ -159,7 +159,7 @@ ON CONFLICT DO NOTHING;
 
 INSERT INTO passengers (user_id) VALUES
     ('f1000000-0000-0000-0000-000000000001'),
-    ('f1000000-0000-0000-0000-000000000002');
+    ('f1000000-0000-0000-0000-000000000002') ON CONFLICT DO NOTHING;
 
 -- ========================
 -- Sample Bus Assignments (buses to routes)
@@ -169,7 +169,7 @@ INSERT INTO bus_assignments (bus_id, route_id, start_date, status) VALUES
     ('c1000000-0000-0000-0000-000000000002', 'b1000000-0000-0000-0000-000000000002', '2024-01-01', 'ACTIVE'),
     ('c1000000-0000-0000-0000-000000000003', 'b1000000-0000-0000-0000-000000000003', '2024-01-01', 'ACTIVE'),
     ('c1000000-0000-0000-0000-000000000004', 'b1000000-0000-0000-0000-000000000004', '2024-01-01', 'ACTIVE'),
-    ('c1000000-0000-0000-0000-000000000005', 'b1000000-0000-0000-0000-000000000005', '2024-01-01', 'ACTIVE');
+    ('c1000000-0000-0000-0000-000000000005', 'b1000000-0000-0000-0000-000000000005', '2024-01-01', 'ACTIVE') ON CONFLICT DO NOTHING;
 
 -- ========================
 -- Sample System Settings
@@ -185,4 +185,4 @@ INSERT INTO system_settings (setting_key, setting_value, data_type, description)
     ('eta.stop.delay.seconds',         '30',    'INTEGER', 'Average delay at each stop in seconds for ETA calculation'),
     ('maintenance.reminder.days',      '7',     'INTEGER', 'Days before next maintenance to send reminder notification'),
     ('login.max.failed.attempts',      '5',     'INTEGER', 'Maximum failed login attempts before account lockout'),
-    ('login.lockout.duration.minutes', '15',    'INTEGER', 'Account lockout duration in minutes after max failed attempts');
+    ('login.lockout.duration.minutes', '15',    'INTEGER', 'Account lockout duration in minutes after max failed attempts') ON CONFLICT DO NOTHING;
