@@ -71,6 +71,7 @@ public class SecurityConfig {
                                 "/api/v1/routes/**",
                                 "/api/v1/stops/**",
                                 "/api/v1/trips/**",
+                                "/api/v1/tracking/**",
                                 "/v3/api-docs/**",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",
