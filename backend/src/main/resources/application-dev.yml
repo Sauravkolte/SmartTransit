@@ -55,6 +55,17 @@ app:
     stationary-interval-sec: 15
     offline-timeout-sec: 60
     speed-limit-kmh: 60.0
+  firebase:
+    enabled: ${FIREBASE_ENABLED:false}
+    project-id: ${FIREBASE_PROJECT_ID:smarttransit-app}
+    credentials-path: ${FIREBASE_CREDENTIALS_PATH:}
+  sms:
+    enabled: ${SMS_ENABLED:false}
+    provider: ${SMS_PROVIDER:mock}
+    twilio:
+      account-sid: ${TWILIO_ACCOUNT_SID:}
+      auth-token: ${TWILIO_AUTH_TOKEN:}
+      from-number: ${TWILIO_FROM_NUMBER:+15005550006}
 
 logging:
   level:
