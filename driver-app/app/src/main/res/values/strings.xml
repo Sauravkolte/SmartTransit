@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SmartTransit Driver</string>
+    <string name="login_title">Driver Portal</string>
+    <string name="login_subtitle">Sign in to manage assigned trips and stream GPS coordinates</string>
+    <string name="email_hint">Driver Email</string>
+    <string name="password_hint">Password</string>
+    <string name="sign_in">Sign In</string>
+    <string name="signing_in">Signing in…</string>
+    <string name="demo_credentials_title">Demo Credentials</string>
+    <string name="demo_driver_email">driver1@smarttransit.com</string>
+    <string name="demo_driver_password">Driver@123</string>
+    <string name="auto_fill">Auto Fill</string>
+    <string name="dashboard_title">Driver Dashboard</string>
+    <string name="no_active_trip">No active trip assigned</string>
+    <string name="status_available">Available for Duty</string>
+    <string name="status_on_trip">On Active Trip</string>
+    <string name="status_off_duty">Off Duty</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="notification_channel_name">SmartTransit GPS Service</string>
+    <string name="notification_channel_desc">Continuous background GPS tracking for active bus trips</string>
+    <string name="notification_title">SmartTransit Active Tracking</string>
+    <string name="notification_content">Streaming telemetry to fleet operations center</string>
+</resources>
