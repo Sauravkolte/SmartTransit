@@ -52,6 +52,13 @@
             android:name=".ui.dashboard.DashboardActivity"
             android:exported="false" />
 
+        <!-- Foreground GPS Tracking Service -->
+        <service
+            android:name=".service.GpsTrackingService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
     </application>
 
 </manifest>
