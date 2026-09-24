@@ -62,12 +62,35 @@
             android:name=".ui.trip.ActiveTripActivity"
             android:exported="false" />
 
+        <!-- Driver Profile & Shift Management -->
+        <activity
+            android:name=".ui.profile.DriverProfileActivity"
+            android:exported="false" />
+
         <!-- Foreground GPS Tracking Service -->
         <service
             android:name=".service.GpsTrackingService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- Firebase Cloud Messaging Dispatch Notification Service -->
+        <service
+            android:name=".service.notification.DriverFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- Network Connectivity State Receiver -->
+        <receiver
+            android:name=".service.receiver.NetworkChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.net.conn.CONNECTIVITY_CHANGE" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

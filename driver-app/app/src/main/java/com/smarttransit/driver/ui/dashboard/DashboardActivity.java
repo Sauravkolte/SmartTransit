@@ -39,6 +39,10 @@ public class DashboardActivity extends AppCompatActivity {
     private BroadcastReceiver locationBroadcastReceiver;
     private ActivityResultLauncher<String[]> locationPermissionLauncher;
 
+    private double currentLat = 18.5204;
+    private double currentLng = 73.8567;
+    private double currentSpeed = 0.0;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -128,8 +132,26 @@ public class DashboardActivity extends AppCompatActivity {
             }
         });
 
+        binding.tvDriverName.setOnClickListener(v -> {
+            Intent intent = new Intent(DashboardActivity.this, com.smarttransit.driver.ui.profile.DriverProfileActivity.class);
+            startActivity(intent);
+        });
+
+        binding.tvDutyBadge.setOnClickListener(v -> {
+            Intent intent = new Intent(DashboardActivity.this, com.smarttransit.driver.ui.profile.DriverProfileActivity.class);
+            startActivity(intent);
+        });
+
         binding.btnSos.setOnClickListener(v -> {
-            Toast.makeText(this, "EMERGENCY SOS: Panic signal transmitted to dispatch center!", Toast.LENGTH_LONG).show();
+            com.smarttransit.driver.ui.dialog.EmergencySosDialog dialog =
+                    new com.smarttransit.driver.ui.dialog.EmergencySosDialog(
+                            DashboardActivity.this,
+                            DashboardActivity.this,
+                            currentLat,
+                            currentLng,
+                            currentSpeed
+                    );
+            dialog.show();
         });
 
         binding.btnLogout.setOnClickListener(v -> {
@@ -231,6 +253,10 @@ public class DashboardActivity extends AppCompatActivity {
                     double speed = intent.getDoubleExtra(Constants.EXTRA_SPEED, 0.0);
                     double heading = intent.getDoubleExtra(Constants.EXTRA_HEADING, 0.0);
                     float accuracy = intent.getFloatExtra(Constants.EXTRA_ACCURACY, 0.0f);
+
+                    currentLat = lat;
+                    currentLng = lng;
+                    currentSpeed = speed;
 
                     binding.tvCurrentCoords.setText(String.format(Locale.getDefault(), "Lat: %.5f, Lng: %.5f", lat, lng));
                     binding.tvCurrentSpeed.setText(String.format(Locale.getDefault(), "%.1f km/h", speed));

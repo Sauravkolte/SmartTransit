@@ -54,4 +54,8 @@ public class ApiClient {
     public TripApiService getTripApiService() {
         return createService(TripApiService.class);
     }
+
+    public AlertApiService getAlertApiService() {
+        return createService(AlertApiService.class);
+    }
 }
