@@ -8,11 +8,24 @@ import AdminLayout from './components/layout/AdminLayout';
 import PassengerLayout from './components/layout/PassengerLayout';
 import PublicLayout from './components/layout/PublicLayout';
 
-// Pages
+// Public Pages
 import LoginPage from './pages/public/LoginPage';
 import RegisterPage from './pages/public/RegisterPage';
+
+// Admin Portal Pages
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
-import AdminPlaceholderPage from './pages/admin/AdminPlaceholderPage';
+import AdminLiveMapPage from './pages/admin/AdminLiveMapPage';
+import AdminBusesPage from './pages/admin/AdminBusesPage';
+import AdminDriversPage from './pages/admin/AdminDriversPage';
+import AdminRoutesPage from './pages/admin/AdminRoutesPage';
+import AdminStopsPage from './pages/admin/AdminStopsPage';
+import AdminTripsPage from './pages/admin/AdminTripsPage';
+import AdminMaintenancePage from './pages/admin/AdminMaintenancePage';
+import AdminAlertsPage from './pages/admin/AdminAlertsPage';
+import AdminReportsPage from './pages/admin/AdminReportsPage';
+import AdminSettingsPage from './pages/admin/AdminSettingsPage';
+
+// Passenger Portal Pages
 import PassengerHomePage from './pages/passenger/PassengerHomePage';
 import PassengerPlaceholderPage from './pages/passenger/PassengerPlaceholderPage';
 import NotFoundPage from './pages/NotFoundPage';
@@ -44,106 +57,16 @@ export const App = () => {
         >
           <Route index element={<Navigate to="/admin/dashboard" replace />} />
           <Route path="dashboard" element={<AdminDashboardPage />} />
-          <Route
-            path="live-map"
-            element={
-              <AdminPlaceholderPage
-                title="Live Fleet Map"
-                description="Interactive GIS monitoring of all active buses streaming telemetry"
-                moduleName="Fleet Tracking Map"
-              />
-            }
-          />
-          <Route
-            path="buses"
-            element={
-              <AdminPlaceholderPage
-                title="Bus Fleet Management"
-                description="Manage vehicle specifications, statuses, capacity, and assignments"
-                moduleName="Bus Fleet"
-              />
-            }
-          />
-          <Route
-            path="drivers"
-            element={
-              <AdminPlaceholderPage
-                title="Driver Management"
-                description="Driver rosters, licenses, shift statuses, and assignments"
-                moduleName="Driver Management"
-              />
-            }
-          />
-          <Route
-            path="routes"
-            element={
-              <AdminPlaceholderPage
-                title="Route Management"
-                description="Define transit lines, origin/destination coordinates, and stop sequences"
-                moduleName="Route Planner"
-              />
-            }
-          />
-          <Route
-            path="stops"
-            element={
-              <AdminPlaceholderPage
-                title="Stop Management"
-                description="Configure bus stops, geofences, shelters, and transfer hubs"
-                moduleName="Bus Stops"
-              />
-            }
-          />
-          <Route
-            path="trips"
-            element={
-              <AdminPlaceholderPage
-                title="Trip Scheduling"
-                description="Timetables, schedule conflict checking, and live trip status management"
-                moduleName="Trip Dispatcher"
-              />
-            }
-          />
-          <Route
-            path="maintenance"
-            element={
-              <AdminPlaceholderPage
-                title="Fleet Maintenance"
-                description="Service intervals, odometer logs, mechanic work orders, and costs"
-                moduleName="Maintenance"
-              />
-            }
-          />
-          <Route
-            path="alerts"
-            element={
-              <AdminPlaceholderPage
-                title="Emergency Center"
-                description="Live driver SOS panic button feeds, accident logs, and resolution"
-                moduleName="Emergency Incident Dispatch"
-              />
-            }
-          />
-          <Route
-            path="reports"
-            element={
-              <AdminPlaceholderPage
-                title="Analytics & Reports"
-                description="Fleet utilization, on-time performance charts, and CSV report export"
-                moduleName="Reporting Engine"
-              />
-            }
-          />
-          <Route
-            path="settings"
-            element={
-              <AdminPlaceholderPage
-                title="Settings & Audits"
-                description="Platform configuration parameters and immutable administrative audit logs"
-                moduleName="System Settings & Audit Log"
-              />
-            }
-          />
+          <Route path="live-map" element={<AdminLiveMapPage />} />
+          <Route path="buses" element={<AdminBusesPage />} />
+          <Route path="drivers" element={<AdminDriversPage />} />
+          <Route path="routes" element={<AdminRoutesPage />} />
+          <Route path="stops" element={<AdminStopsPage />} />
+          <Route path="trips" element={<AdminTripsPage />} />
+          <Route path="maintenance" element={<AdminMaintenancePage />} />
+          <Route path="alerts" element={<AdminAlertsPage />} />
+          <Route path="reports" element={<AdminReportsPage />} />
+          <Route path="settings" element={<AdminSettingsPage />} />
         </Route>
 
         {/* Passenger Portal (Public & Authenticated) */}
