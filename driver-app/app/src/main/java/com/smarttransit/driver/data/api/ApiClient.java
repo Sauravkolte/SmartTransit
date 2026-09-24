@@ -50,4 +50,8 @@ public class ApiClient {
     public DriverApiService getDriverApiService() {
         return createService(DriverApiService.class);
     }
+
+    public TripApiService getTripApiService() {
+        return createService(TripApiService.class);
+    }
 }

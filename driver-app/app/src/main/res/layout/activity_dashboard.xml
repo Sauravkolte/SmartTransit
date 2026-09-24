@@ -334,6 +334,19 @@
                 app:cornerRadius="12dp"
                 android:backgroundTint="@color/colorPrimary" />
 
+            <!-- View Assigned Trip Schedule -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnViewSchedule"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginBottom="12dp"
+                android:text="View Assigned Trips Schedule"
+                android:textSize="15sp"
+                app:cornerRadius="12dp"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:textColor="@color/colorPrimary"
+                app:strokeColor="@color/colorPrimary" />
+
             <!-- Scheduled Trip Lifecycle Action Button -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnToggleTrip"

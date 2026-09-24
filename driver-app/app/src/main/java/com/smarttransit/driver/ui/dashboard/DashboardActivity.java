@@ -111,24 +111,20 @@ public class DashboardActivity extends AppCompatActivity {
             });
         });
 
+        binding.btnViewSchedule.setOnClickListener(v -> {
+            Intent intent = new Intent(DashboardActivity.this, com.smarttransit.driver.ui.trip.TripScheduleActivity.class);
+            startActivity(intent);
+        });
+
         binding.btnToggleTrip.setOnClickListener(v -> {
             Long activeTrip = sessionManager.getActiveTripId();
             if (activeTrip == null) {
-                sessionManager.setActiveTripId(1L);
-                sessionManager.setDutyStatus("ON_TRIP");
-                binding.tvDutyBadge.setText("ON TRIP");
-                binding.btnToggleTrip.setText("End Current Trip");
-                Toast.makeText(this, "Trip started! GPS tracking active.", Toast.LENGTH_SHORT).show();
-
-                if (!GpsTrackingService.isServiceRunning()) {
-                    ensurePermissionsAndStartTracking();
-                }
+                Intent intent = new Intent(DashboardActivity.this, com.smarttransit.driver.ui.trip.TripScheduleActivity.class);
+                startActivity(intent);
             } else {
-                sessionManager.setActiveTripId(null);
-                sessionManager.setDutyStatus("ON_DUTY");
-                binding.tvDutyBadge.setText("ON DUTY");
-                binding.btnToggleTrip.setText("Start Scheduled Trip");
-                Toast.makeText(this, "Trip completed successfully.", Toast.LENGTH_SHORT).show();
+                Intent intent = new Intent(DashboardActivity.this, com.smarttransit.driver.ui.trip.ActiveTripActivity.class);
+                intent.putExtra("trip_id", String.valueOf(activeTrip));
+                startActivity(intent);
             }
         });
 
@@ -269,6 +265,14 @@ public class DashboardActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         updateTrackingUiState(GpsTrackingService.isServiceRunning());
+        binding.tvDutyBadge.setText(sessionManager.getDutyStatus());
+        if (sessionManager.getActiveTripId() != null) {
+            binding.btnToggleTrip.setText("Open Active Trip Journey");
+            binding.btnToggleTrip.setBackgroundColor(Color.parseColor("#15803D"));
+        } else {
+            binding.btnToggleTrip.setText("Start Scheduled Trip");
+            binding.btnToggleTrip.setBackgroundColor(Color.parseColor("#2563EB"));
+        }
     }
 
     @Override

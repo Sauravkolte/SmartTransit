@@ -52,6 +52,16 @@
             android:name=".ui.dashboard.DashboardActivity"
             android:exported="false" />
 
+        <!-- Driver Assigned Trip Schedule -->
+        <activity
+            android:name=".ui.trip.TripScheduleActivity"
+            android:exported="false" />
+
+        <!-- Active Journey Cockpit -->
+        <activity
+            android:name=".ui.trip.ActiveTripActivity"
+            android:exported="false" />
+
         <!-- Foreground GPS Tracking Service -->
         <service
             android:name=".service.GpsTrackingService"
