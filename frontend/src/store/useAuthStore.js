@@ -26,6 +26,8 @@ export const useAuthStore = create(
 
       setError: (error) => set({ error }),
 
+      clearError: () => set({ error: null }),
+
       login: async (email, password) => {
         set({ isLoading: true, error: null });
         try {

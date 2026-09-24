@@ -13,16 +13,18 @@ import {
   BarChart3,
   Settings,
   X,
+  ShieldCheck,
+  Globe,
 } from 'lucide-react';
 import clsx from 'clsx';
 
 const navItems = [
-  { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/admin/live-map', label: 'Live Fleet Map', icon: MapPin },
-  { to: '/admin/buses', label: 'Buses', icon: Bus },
-  { to: '/admin/drivers', label: 'Drivers', icon: Users },
-  { to: '/admin/routes', label: 'Routes', icon: Navigation },
-  { to: '/admin/stops', label: 'Stops', icon: Signpost },
+  { to: '/admin/dashboard', label: 'Dashboard Overview', icon: LayoutDashboard },
+  { to: '/admin/live-map', label: 'Live Fleet Command', icon: MapPin },
+  { to: '/admin/buses', label: 'Bus Fleet (CRUD)', icon: Bus },
+  { to: '/admin/drivers', label: 'Driver Roster', icon: Users },
+  { to: '/admin/routes', label: 'Transit Routes', icon: Navigation },
+  { to: '/admin/stops', label: 'Bus Stops & Stations', icon: Signpost },
   { to: '/admin/trips', label: 'Trips & Schedules', icon: CalendarDays },
   { to: '/admin/maintenance', label: 'Fleet Maintenance', icon: Wrench },
   { to: '/admin/alerts', label: 'Emergency Center', icon: AlertTriangle },
@@ -36,32 +38,40 @@ export const Sidebar = ({ isOpen, onClose }) => {
       {/* Mobile backdrop */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-sm lg:hidden"
           onClick={onClose}
         />
       )}
 
       <aside
         className={clsx(
-          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform duration-300 lg:static lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-slate-800 bg-slate-900 text-slate-100 transition-transform duration-300 lg:static lg:translate-x-0',
           isOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
-        {/* Brand header */}
-        <div className="flex h-16 items-center justify-between border-b border-slate-200 px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-transit-600 text-white shadow-md shadow-transit-500/20">
-              <Bus className="h-5 w-5" />
+        {/* Clickable Brand Header */}
+        <div className="flex h-16 items-center justify-between border-b border-slate-800 px-5">
+          <NavLink
+            to="/admin/dashboard"
+            onClick={onClose}
+            className="flex items-center gap-3 group focus:outline-none"
+          >
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-md shadow-indigo-500/30 group-hover:bg-indigo-500 transition-colors">
+              <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <span className="font-bold text-slate-800 tracking-tight text-base">Smart<span className="text-transit-600">Transit</span></span>
-              <span className="block text-[10px] uppercase tracking-wider font-semibold text-slate-400">Admin Console</span>
+              <span className="font-bold text-white tracking-tight text-base block leading-none">
+                Smart<span className="text-indigo-400">Transit</span>
+              </span>
+              <span className="inline-block mt-1 text-[10px] uppercase tracking-wider font-bold text-indigo-400">
+                Admin Console
+              </span>
             </div>
-          </div>
+          </NavLink>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 lg:hidden"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
           >
             <X className="h-5 w-5" />
           </button>
@@ -78,10 +88,10 @@ export const Sidebar = ({ isOpen, onClose }) => {
                 onClick={onClose}
                 className={({ isActive }) =>
                   clsx(
-                    'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all',
+                    'flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-xs font-semibold transition-all',
                     isActive
-                      ? 'bg-transit-50 text-transit-700 shadow-sm'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                      ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25'
+                      : 'text-slate-400 hover:bg-slate-800/80 hover:text-white'
                   )
                 }
               >
@@ -92,12 +102,15 @@ export const Sidebar = ({ isOpen, onClose }) => {
           })}
         </nav>
 
-        {/* Sidebar footer status */}
-        <div className="border-t border-slate-200 p-4">
-          <div className="rounded-xl bg-slate-50 p-3">
-            <div className="text-xs font-semibold text-slate-700">Production Mode</div>
-            <div className="text-[10px] text-slate-400 mt-0.5">API: v1 · PostgreSQL 16</div>
-          </div>
+        {/* Quick link to Passenger Live View */}
+        <div className="border-t border-slate-800 p-4 space-y-2">
+          <NavLink
+            to="/"
+            className="flex items-center justify-center gap-2 w-full rounded-xl bg-slate-800 hover:bg-slate-700 px-3 py-2.5 text-xs font-semibold text-slate-200 transition-colors border border-slate-700"
+          >
+            <Globe className="h-3.5 w-3.5 text-emerald-400" />
+            <span>View Passenger Map</span>
+          </NavLink>
         </div>
       </aside>
     </>
