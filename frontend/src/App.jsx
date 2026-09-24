@@ -27,7 +27,10 @@ import AdminSettingsPage from './pages/admin/AdminSettingsPage';
 
 // Passenger Portal Pages
 import PassengerHomePage from './pages/passenger/PassengerHomePage';
-import PassengerPlaceholderPage from './pages/passenger/PassengerPlaceholderPage';
+import PassengerLiveMapPage from './pages/passenger/PassengerLiveMapPage';
+import PassengerRoutesPage from './pages/passenger/PassengerRoutesPage';
+import PassengerFavoritesPage from './pages/passenger/PassengerFavoritesPage';
+import PassengerProfilePage from './pages/passenger/PassengerProfilePage';
 import NotFoundPage from './pages/NotFoundPage';
 
 export const App = () => {
@@ -72,32 +75,13 @@ export const App = () => {
         {/* Passenger Portal (Public & Authenticated) */}
         <Route element={<PassengerLayout />}>
           <Route path="/" element={<PassengerHomePage />} />
-          <Route
-            path="/map"
-            element={
-              <PassengerPlaceholderPage
-                title="Live Map Tracking"
-                description="Real-time map showing live buses, stops, and dynamic arrival times"
-              />
-            }
-          />
-          <Route
-            path="/routes"
-            element={
-              <PassengerPlaceholderPage
-                title="Route Directory"
-                description="Search bus schedules, stop listings, and route fares"
-              />
-            }
-          />
+          <Route path="/map" element={<PassengerLiveMapPage />} />
+          <Route path="/routes" element={<PassengerRoutesPage />} />
           <Route
             path="/favorites"
             element={
               <ProtectedRoute allowedRoles={['ROLE_PASSENGER', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN']}>
-                <PassengerPlaceholderPage
-                  title="Saved Favorites"
-                  description="Your bookmarked routes, favorite buses, and frequent stops"
-                />
+                <PassengerFavoritesPage />
               </ProtectedRoute>
             }
           />
@@ -105,10 +89,7 @@ export const App = () => {
             path="/profile"
             element={
               <ProtectedRoute>
-                <PassengerPlaceholderPage
-                  title="Passenger Profile"
-                  description="Manage personal account information and notification preferences"
-                />
+                <PassengerProfilePage />
               </ProtectedRoute>
             }
           />
