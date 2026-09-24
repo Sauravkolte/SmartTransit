@@ -1,188 +1,187 @@
-# SmartTransit — System Architecture
+# SmartTransit — System Architecture & Design Document
 
-## High-Level Architecture
+## 1. High-Level System Architecture
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        CLIENT LAYER                                 │
-├──────────────┬──────────────────┬────────────────────────────────────┤
-│ Admin Web    │ Passenger Web    │ Driver Android App                 │
-│ (React)      │ (React)          │ (Java/MVVM)                       │
-│ Desktop-first│ Mobile-first     │ Mobile-only                       │
-└──────┬───────┴────────┬─────────┴──────────┬───────────────────────┘
-       │                │                    │
-       │    REST API    │    REST API        │ REST + GPS Data
-       │    WebSocket   │    WebSocket       │ WebSocket
-       │                │                    │
-┌──────▼────────────────▼────────────────────▼───────────────────────┐
-│                    NGINX REVERSE PROXY                              │
-│              (SSL termination, load balancing)                      │
-└──────────────────────────┬─────────────────────────────────────────┘
-                           │
-┌──────────────────────────▼─────────────────────────────────────────┐
-│                  SPRING BOOT BACKEND (8080)                         │
-│                                                                     │
-│  ┌────────────────────────────────────────────────────────────┐     │
-│  │               Security Filter Chain                        │     │
-│  │  CORS → Rate Limit → JWT Auth → Role Authorization         │     │
-│  └────────────────────────────────────────────────────────────┘     │
-│                                                                     │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────────┐   │
-│  │ Auth     │  │ Bus      │  │ Route    │  │ GPS/Tracking     │   │
-│  │ Module   │  │ Module   │  │ Module   │  │ Module           │   │
-│  └──────────┘  └──────────┘  └──────────┘  └──────────────────┘   │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────────┐   │
-│  │ Driver   │  │ Trip     │  │ ETA      │  │ Emergency        │   │
-│  │ Module   │  │ Module   │  │ Engine   │  │ Module           │   │
-│  └──────────┘  └──────────┘  └──────────┘  └──────────────────┘   │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────────┐   │
-│  │ Passenger│  │ Maint.   │  │ Notif.   │  │ Analytics/Report │   │
-│  │ Module   │  │ Module   │  │ Module   │  │ Module           │   │
-│  └──────────┘  └──────────┘  └──────────┘  └──────────────────┘   │
-│                                                                     │
-│  ┌──────────────────────┐  ┌──────────────────────────────────┐    │
-│  │ WebSocket STOMP      │  │ Audit / Logging (AOP)            │    │
-│  │ Message Broker       │  │                                  │    │
-│  └──────────────────────┘  └──────────────────────────────────┘    │
-└───────────┬────────────────────────────┬───────────────────────────┘
-            │                            │
-    ┌───────▼───────┐           ┌────────▼────────┐
-    │  PostgreSQL   │           │     Redis       │
-    │  16-alpine    │           │     7-alpine    │
-    │               │           │                 │
-    │ Persistent    │           │ • Latest bus    │
-    │ data store:   │           │   locations     │
-    │ • Users       │           │ • Active trips  │
-    │ • Buses       │           │ • Rate limiting │
-    │ • Drivers     │           │ • Session cache │
-    │ • Routes      │           │                 │
-    │ • Trips       │           └─────────────────┘
-    │ • GPS History │
-    │ • Audit Logs  │
-    └───────────────┘
-```
-
-## Real-Time GPS Data Flow
+SmartTransit is architectured as a modern, distributed public transit management system. It separates low-latency real-time ingestion from relational operations:
 
 ```
-Driver Phone (GPS Sensor)
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                                CLIENT LAYER                                 │
+├──────────────────────┬──────────────────────┬───────────────────────────────┤
+│ Admin Operations Web │ Passenger Portal Web │ Driver Android Mobile App     │
+│ (React 18 + Leaflet) │ (React 18 + Leaflet) │ (Java / MVVM / Room SQLite)   │
+│ Live GIS & Dispatch  │ Live ETAs & Search   │ Background GPS Tracking & SOS │
+└──────────┬───────────┴──────────┬───────────┴───────────────┬───────────────┘
+           │                      │                           │
+           │  REST API            │  REST API                 │  REST API
+           │  WebSocket STOMP     │  WebSocket STOMP          │  (Single / Batch Ingest)
+           │                      │                           │
+┌──────────▼──────────────────────▼───────────────────────────▼───────────────┐
+│                    NGINX ENTERPRISE REVERSE PROXY GATEWAY                   │
+│       • Port 80/443 SSL Termination                                         │
+│       • Gzip Compression for JSON & Bundled Assets                          │
+│       • WebSocket Upgrade Handshake Handling                                │
+└──────────────────────────────────────┬──────────────────────────────────────┘
+                                       │
+┌──────────────────────────────────────▼──────────────────────────────────────┐
+│                    SPRING BOOT 3.3.4 BACKEND ENGINE (8080)                  │
+│                                                                             │
+│  ┌───────────────────────────────────────────────────────────────────────┐  │
+│  │                    Security Filter & RBAC Gate                        │  │
+│  │    CORS → Rate Limiter → JWT Authentication → Role Authorization      │  │
+│  └───────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+│  ┌──────────────────┐ ┌──────────────────┐ ┌─────────────────────────────┐  │
+│  │ Auth & Users     │ │ Fleet Management │ │ Route & Stop Sequencing     │  │
+│  └──────────────────┘ └──────────────────┘ └─────────────────────────────┘  │
+│  ┌──────────────────┐ ┌──────────────────┐ ┌─────────────────────────────┐  │
+│  │ Driver Operations│ │ Trip Dispatcher  │ │ Real-Time Telemetry Engine  │  │
+│  └──────────────────┘ └──────────────────┘ └─────────────────────────────┘  │
+│  ┌──────────────────┐ ┌──────────────────┐ ┌─────────────────────────────┐  │
+│  │ Predictive ETAs  │ │ Emergency SOS    │ │ Fleet Maintenance Workorders│  │
+│  └──────────────────┘ └──────────────────┘ └─────────────────────────────┘  │
+│  ┌──────────────────┐ ┌──────────────────┐ ┌─────────────────────────────┐  │
+│  │ Multi-Channel Not│ │ Analytics & BI   │ │ System Settings & Audit Log │  │
+│  └──────────────────┘ └──────────────────┘ └─────────────────────────────┘  │
+│                                                                             │
+│  ┌───────────────────────────────────────────────────────────────────────┐  │
+│  │              WebSocket STOMP Message Broker (/ws/tracking)            │  │
+│  └───────────────────────────────────────────────────────────────────────┘  │
+└───────────────────────────┬───────────────────────────────┬─────────────────┘
+                            │                               │
+                ┌───────────▼───────────┐       ┌───────────▼───────────┐
+                │     PostgreSQL 16     │       │        Redis 7        │
+                ├───────────────────────┤       ├───────────────────────┤
+                │ Relational ACID:      │       │ Low-Latency Cache:    │
+                │ • Users & Credentials │       │ • Latest Bus Position │
+                │ • Buses & Fleets      │       │ • Real-time ETAs      │
+                │ • Routes, Stops, Trips│       │ • Trip Progress Cache │
+                │ • GPS Trajectory Logs │       │ • STOMP Pub/Sub State │
+                │ • Audit Trails        │       │ • Rate Limit Counters │
+                └───────────────────────┘       └───────────────────────┘
+```
+
+---
+
+## 2. Real-Time Telemetry Streaming Pipeline
+
+Unlike traditional architectures that overload relational databases with high-frequency location updates, SmartTransit uses a **hybrid cache/store model**:
+
+```
+Driver Smartphone (GPS Sensor)
        │
        ▼
-┌─────────────────────────────┐
-│ Android Foreground Service  │
-│ (Fused Location Provider)   │
-│                             │
-│ Smart interval:             │
-│   Moving:     3-5 sec       │
-│   Stationary: 10-15 sec     │
-│                             │
-│ Offline:                    │
-│   Store in Room DB          │
-│   Sync when online          │
-└──────────────┬──────────────┘
-               │
-               │  POST /api/v1/tracking/location
-               │  Authorization: Bearer <jwt>
-               ▼
-┌──────────────────────────────┐
-│ TrackingController           │
-│  → Validate JWT + role       │
-│  → Validate coordinates     │
-│  → Check bus assignment      │
-└──────────────┬───────────────┘
-               │
-               ▼
-┌──────────────────────────────┐
-│ TrackingService              │
-│                              │
-│  1. Redis SET latest loc     │──► Fast live queries
-│  2. PostgreSQL INSERT async  │──► Historical records
-│  3. Overspeed check          │──► Alert if > limit
-│  4. Route deviation check    │──► Alert if off-route
-│  5. Reset offline timer      │
-│  6. Recalculate ETA          │
-│  7. WebSocket broadcast      │
-└──────────────┬───────────────┘
-               │
-               │  STOMP /topic/buses
-               │  STOMP /topic/bus/{busId}
-               ▼
-┌─────────────────────────────────────┐
-│ All Connected Clients               │
-│                                     │
-│  • Admin Dashboard → updates map    │
-│  • Passenger Web   → updates map    │
-│  • Passenger Mobile → updates map   │
-└─────────────────────────────────────┘
+┌─────────────────────────────────┐
+│ Android Foreground Service      │
+│ (FusedLocationProviderClient)   │
+│                                 │
+│ Intelligent GPS Filtering:      │
+│  • Moving: Every 3 sec          │
+│  • Stationary: Every 15 sec     │
+│  • Jitter Clamp: < 35m accuracy │
+│  • Offline: Buffer in Room DB   │
+└────────────────┬────────────────┘
+                 │
+                 │  POST /api/v1/driver/location (Single)
+                 │  POST /api/v1/driver/location/batch (Buffered)
+                 ▼
+┌─────────────────────────────────┐
+│ Telemetry Ingestion Service     │
+│                                 │
+│  1. Validate Bearer JWT token   │
+│  2. Update Bus coordinates      │
+│  3. WRITE TO REDIS CACHE (<5ms) │──────► Instant public tracking lookups
+│  4. ASYNC INSERT TO POSTGRES    │──────► Historical breadcrumbs & logs
+│  5. EXECUTE PREDICTIVE ETA      │──────► Dynamic next-stop predictions
+│  6. DISPATCH WEBSOCKET STOMP    │
+└────────────────┬────────────────┘
+                 │
+                 ├──────────────────────────────┬──────────────────────────────┐
+                 ▼                              ▼                              ▼
+     `/topic/tracking/bus/{id}`      `/topic/tracking/route/{id}`    `/topic/tracking/fleet`
+                 │                              │                              │
+                 ▼                              ▼                              ▼
+         Passenger Live Map             Route Corridor View            Admin Live Fleet Radar
 ```
 
-## Module Architecture (Backend)
+---
 
-Each module follows the same layered pattern:
+## 3. Dynamic Predictive ETA Engine
 
-```
-Controller (REST API)
-    │
-    │  DTOs (Request/Response)
-    ▼
-Service (Business Logic)
-    │
-    │  Entities
-    ▼
-Repository (Data Access)
-    │
-    ▼
-Database (PostgreSQL/Redis)
-```
+The dynamic ETA prediction engine utilizes the **Haversine spherical geometry formula** combined with speed weighting and dynamic dwell factors:
 
-**Key principles:**
-- Controllers never touch entities directly — always DTOs
-- Services contain all business logic and validation
-- Repositories are thin JPA interfaces
-- MapStruct handles DTO ↔ Entity mapping
-- Cross-cutting concerns (audit, logging) handled by AOP
+1. **Distance Calculation**:
+   $$\text{Haversine}(lat_1, lon_1, lat_2, lon_2) \to \text{Distance in Kilometers}$$
+2. **Speed-Weighted Travel Time**:
+   $$\text{Travel Time} = \frac{\text{Remaining Distance}}{\max(\text{Current Speed}, \text{Average Route Speed})}$$
+3. **Dynamic Dwell Time**:
+   $$\text{Total ETA} = \text{Travel Time} + (\text{Intermediate Stops Count} \times 45\text{ seconds})$$
+4. **Schedule Delay Calculation**:
+   $$\text{Delay} = \text{Projected Arrival Time} - \text{Scheduled Timetable Arrival Time}$$
 
-## WebSocket Topics
+All computed stop ETAs are cached in Redis under `smarttransit:eta:stop:{stopId}` with sub-second TTL and broadcasted via WebSocket STOMP topic `/topic/eta/stop/{stopId}`.
 
-| Topic | Payload | Subscribers |
-|---|---|---|
-| `/topic/buses` | All active bus locations | Passenger map, Admin map |
-| `/topic/bus/{busId}` | Single bus detailed update | Bus detail watchers |
-| `/topic/admin/alerts` | Emergency/system alerts | Admin dashboard |
-| `/topic/admin/dashboard` | Dashboard KPI changes | Admin dashboard |
-| `/topic/route/{routeId}` | Route-specific updates | Route watchers |
+---
 
-## Security Architecture
+## 4. Security Architecture
 
 ```
-Request → CORS Filter
-            │
-            ▼
-        Rate Limiter (Redis-backed)
-            │
-            ▼
-        JWT Authentication Filter
-        ├── Extract Bearer token
-        ├── Validate signature + expiry
-        └── Set SecurityContext
-            │
-            ▼
-        Role Authorization
-        ├── /api/v1/admin/**  → ROLE_ADMIN
-        ├── /api/v1/driver/** → ROLE_DRIVER
-        ├── /api/v1/passenger/** → ROLE_PASSENGER
-        └── /api/v1/auth/**  → permitAll
-            │
-            ▼
-        Controller
+Incoming Request
+       │
+       ▼
+CorsFilter (Strict whitelist matching)
+       │
+       ▼
+JwtAuthenticationFilter
+ ├── Extract Authorization header (Bearer <token>)
+ ├── Validate HMAC-SHA256 signature with 64-char secret
+ ├── Verify token expiration & claims
+ └── Set UsernamePasswordAuthenticationToken in SecurityContextHolder
+       │
+       ▼
+AuthorizationFilter (Role-Based Access Control)
+ ├── /api/v1/auth/**            → permitAll()
+ ├── /api/v1/tracking/**        → permitAll() (Public Passenger Discovery)
+ ├── /api/v1/routes/**          → permitAll()
+ ├── /api/v1/stops/**           → permitAll()
+ ├── /api/v1/eta/**             → permitAll()
+ ├── /api/v1/driver/**          → hasRole('DRIVER')
+ ├── /api/v1/passenger/**       → hasRole('PASSENGER')
+ └── /api/v1/admin/**           → hasAnyRole('ADMIN', 'DISPATCHER')
+       │
+       ▼
+Controller Layer (Validated Request DTOs)
 ```
 
-## Database Strategy
+---
 
-| Data Type | Storage | Why |
-|---|---|---|
-| Latest bus location | **Redis** | Sub-millisecond reads for live map |
-| GPS history | **PostgreSQL** | Persistent, queryable, indexed by time |
-| User/bus/route data | **PostgreSQL** | Relational integrity, ACID |
-| Rate limit counters | **Redis** | Fast atomic increments |
-| Active trip state | **Redis** | Quick lookups during GPS processing |
+## 5. Offline Mobile Synchronization (Driver App)
+
+```
+[Driver Phone In Transit]
+       │
+       ├── Cellular Signal Active? ──► YES ──► POST /api/v1/driver/location ──► 200 OK
+       │
+       └── NO (Tunnel / Rural Area)
+             │
+             ▼
+       ┌────────────────────────┐
+       │ Room SQLite Database   │
+       │ (GpsLocationDao)       │
+       │ • Lat, Lon, Speed, Brg │
+       │ • Timestamp, Synced=0  │
+       └───────────┬────────────┘
+                   │
+                   ▼ (Network connectivity restored)
+       ┌────────────────────────┐
+       │ NetworkChangeReceiver  │
+       │ Triggered via OS Broadcast
+       └───────────┬────────────┘
+                   │
+                   ▼
+       POST /api/v1/driver/location/batch
+       (Transmits queued records in chronological sequence)
+                   │
+                   ▼
+       UPDATE Room DB SET isSynced = 1
+```

@@ -1,0 +1,112 @@
+name: SmartTransit CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - 'phase-**'
+  pull_request:
+    branches:
+      - main
+      - 'phase-**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ----------------------------------------------------------------------------
+  # 1. Backend Build & Automated Test Suite
+  # ----------------------------------------------------------------------------
+  backend-test:
+    name: Backend Unit & Integration Tests (Spring Boot / Java 21)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: smarttransit
+          POSTGRES_USER: smarttransit
+          POSTGRES_PASSWORD: smarttransit_dev_2024
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Eclipse Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+
+      - name: Run Backend Maven Tests
+        working-directory: backend
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5433
+          DB_NAME: smarttransit
+          DB_USERNAME: smarttransit
+          DB_PASSWORD: smarttransit_dev_2024
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+        run: mvn clean test -B
+
+  # ----------------------------------------------------------------------------
+  # 2. Frontend Lint, TypeScript & Production Build
+  # ----------------------------------------------------------------------------
+  frontend-build:
+    name: Frontend Production Build (React 18 + Vite)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install NPM Dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build Production Distribution
+        working-directory: frontend
+        run: npm run build
+
+  # ----------------------------------------------------------------------------
+  # 3. Docker Compose Orchestration Validation
+  # ----------------------------------------------------------------------------
+  docker-validation:
+    name: Docker Compose Syntax & Configuration Verification
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Root Docker Compose Config
+        run: docker compose config -q
