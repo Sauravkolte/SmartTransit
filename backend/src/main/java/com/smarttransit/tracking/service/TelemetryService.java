@@ -220,7 +220,10 @@ public class TelemetryService {
         try {
             Object cached = redisTemplate.opsForValue().get(cacheKey);
             if (cached != null) {
-                return objectMapper.convertValue(cached, LiveBusLocationDto.class);
+                LiveBusLocationDto dto = objectMapper.convertValue(cached, LiveBusLocationDto.class);
+                if (dto.getRecordedAt() != null && dto.getRecordedAt().isAfter(LocalDateTime.now().minusMinutes(2))) {
+                    return dto;
+                }
             }
         } catch (Exception e) {
             log.warn("Failed to retrieve cached location from Redis for busId {}: {}", busId, e.getMessage());
@@ -237,6 +240,15 @@ public class TelemetryService {
 
         Trip activeTrip = tripRepository.findFirstByBusIdAndStatus(busId, TripStatus.IN_PROGRESS).orElse(null);
 
+        LocalDateTime recordedTime = latestLocation != null ? latestLocation.getRecordedAt() : bus.getLastLocationUpdate();
+        boolean isActivelyStreaming = recordedTime != null && recordedTime.isAfter(LocalDateTime.now().minusMinutes(2));
+        java.math.BigDecimal effectiveSpeed = isActivelyStreaming
+                ? (latestLocation != null ? latestLocation.getSpeed() : bus.getCurrentSpeed())
+                : java.math.BigDecimal.ZERO;
+        java.math.BigDecimal effectiveBearing = isActivelyStreaming
+                ? (latestLocation != null ? latestLocation.getBearing() : bus.getCurrentBearing())
+                : java.math.BigDecimal.ZERO;
+
         LiveBusLocationDto liveDto = new LiveBusLocationDto(
                 bus.getId(),
                 bus.getBusNumber(),
@@ -251,14 +263,16 @@ public class TelemetryService {
                 (activeTrip != null && activeTrip.getRoute() != null) ? activeTrip.getRoute().getRouteName() : null,
                 latestLocation != null ? latestLocation.getLatitude() : bus.getCurrentLatitude(),
                 latestLocation != null ? latestLocation.getLongitude() : bus.getCurrentLongitude(),
-                latestLocation != null ? latestLocation.getSpeed() : bus.getCurrentSpeed(),
-                latestLocation != null ? latestLocation.getBearing() : bus.getCurrentBearing(),
+                effectiveSpeed,
+                effectiveBearing,
                 latestLocation != null ? latestLocation.getAccuracy() : null,
-                latestLocation != null ? latestLocation.getRecordedAt() : bus.getLastLocationUpdate(),
-                LocalDateTime.now()
+                recordedTime,
+                recordedTime != null ? recordedTime : LocalDateTime.now().minusHours(1)
         );
 
-        cacheLocationInRedis(liveDto);
+        if (isActivelyStreaming) {
+            cacheLocationInRedis(liveDto);
+        }
         return liveDto;
     }
 

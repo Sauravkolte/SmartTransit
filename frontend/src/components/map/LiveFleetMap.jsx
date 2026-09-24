@@ -33,9 +33,12 @@ const MapController = ({ selectedBus, userLocation, center, fitCoordinates }) =>
 };
 
 // Custom SVG Bus Marker rotated by heading degree
-const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '') => {
-  const isMoving = speed > 3;
-  const color = isMoving ? '#0284c7' : '#eab308'; // Moving (blue) vs Idle (yellow)
+const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '', isStale = false) => {
+  const isMoving = speed > 3 && !isStale;
+  let color = isMoving ? '#0284c7' : '#eab308'; // Moving (blue) vs Idle (yellow)
+  if (isStale) {
+    color = '#94a3b8'; // Offline (gray)
+  }
   const pulse = isMoving
     ? '<span class="absolute -top-1 -right-1 flex h-3 w-3"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span><span class="relative inline-flex rounded-full h-3 w-3 bg-sky-500"></span></span>'
     : '';
@@ -72,20 +75,27 @@ const createUserLocationIcon = () => {
     className: 'custom-user-marker',
     html: `
       <div class="relative flex items-center justify-center">
-        <div class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg border-2 border-white ring-4 ring-blue-500/30">
-          <div class="h-2 w-2 rounded-full bg-white"></div>
+        <div class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-100 text-blue-600 shadow-md border-2 border-white ring-2 ring-blue-500/20">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+            <path d="M12 2a4 4 0 1 1-4 4 4 4 0 0 1 4-4m0 10c-4.42 0-8 2.69-8 6v2h16v-2c0-3.31-3.58-6-8-6z"/>
+          </svg>
         </div>
-        <span class="animate-ping absolute inline-flex h-9 w-9 rounded-full bg-blue-400 opacity-60"></span>
       </div>
     `,
-    iconSize: [36, 36],
-    iconAnchor: [18, 18],
-    popupAnchor: [0, -18],
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+    popupAnchor: [0, -14],
   });
 };
 
 // Bus Stop Marker Icon
-const createStopIcon = (sequence = 1, isSelected = false) => {
+const createStopIcon = (sequence = 1, isSelected = false, etaMinutes = undefined) => {
+  const etaBadge = etaMinutes !== undefined
+    ? `<div class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold shadow-sm whitespace-nowrap border border-emerald-200">
+         ~${etaMinutes}m
+       </div>`
+    : '';
+
   return L.divIcon({
     className: 'custom-stop-marker',
     html: `
@@ -95,11 +105,12 @@ const createStopIcon = (sequence = 1, isSelected = false) => {
         } text-white text-xs font-extrabold shadow-md border-2 border-white">
           ${sequence}
         </div>
+        ${etaBadge}
       </div>
     `,
-    iconSize: [28, 28],
-    iconAnchor: [14, 14],
-    popupAnchor: [0, -14],
+    iconSize: [40, 48],
+    iconAnchor: [20, 20],
+    popupAnchor: [0, -20],
   });
 };
 
@@ -184,24 +195,21 @@ export const LiveFleetMap = ({
           <>
             <Circle
               center={userLocation}
-              radius={120}
+              radius={80}
               pathOptions={{
                 color: '#2563eb',
                 fillColor: '#3b82f6',
-                fillOpacity: 0.15,
-                weight: 1.5,
+                fillOpacity: 0.05,
+                weight: 1,
+                opacity: 0.2
               }}
             />
             <Marker position={userLocation} icon={createUserLocationIcon()}>
               <Popup>
-                <div className="p-2 min-w-[180px]">
-                  <div className="flex items-center gap-1.5 font-bold text-sm text-blue-700 mb-1">
+                <div className="p-2 min-w-[120px]">
+                  <div className="flex items-center gap-1.5 font-bold text-sm text-blue-700">
                     <MapPin className="h-4 w-4" />
                     <span>You are here</span>
-                  </div>
-                  <p className="text-xs text-slate-500 mb-1">Live Commuter GPS Location</p>
-                  <div className="text-[11px] text-slate-400 font-mono">
-                    {userLocation[0].toFixed(5)}, {userLocation[1].toFixed(5)}
                   </div>
                 </div>
               </Popup>
@@ -219,7 +227,7 @@ export const LiveFleetMap = ({
             <Marker
               key={stop.id || `stop-${idx}`}
               position={[stop.latitude, stop.longitude]}
-              icon={createStopIcon(sequence, isSelected)}
+              icon={createStopIcon(sequence, isSelected, stop.etaMinutes)}
               eventHandlers={{
                 click: () => onSelectStop(stop),
               }}
@@ -251,7 +259,9 @@ export const LiveFleetMap = ({
         {buses.map((bus) => {
           if (!bus.latitude || !bus.longitude) return null;
           const isSelected = bus.busId === selectedBusId;
-
+          const lastUpdate = bus.updatedAt || bus.recordedAt;
+          const isStale = lastUpdate ? (Date.now() - new Date(lastUpdate).getTime()) > 5 * 60 * 1000 : false;
+          
           return (
             <Marker
               key={bus.busId}
@@ -260,7 +270,8 @@ export const LiveFleetMap = ({
                 bus.heading || 0,
                 isSelected,
                 bus.speed || 0,
-                bus.busNumber || bus.registrationNumber
+                bus.busNumber || bus.registrationNumber,
+                isStale
               )}
               eventHandlers={{
                 click: () => onSelectBus(bus.busId),
@@ -272,8 +283,8 @@ export const LiveFleetMap = ({
                     <span className="font-bold text-sm text-slate-900">
                       Bus {bus.busNumber || bus.registrationNumber || 'Active'}
                     </span>
-                    <Badge variant={bus.speed > 5 ? 'success' : 'warning'} size="sm">
-                      {bus.speed > 5 ? 'Moving' : 'Stationary'}
+                    <Badge variant={isStale ? 'secondary' : (bus.speed > 3 ? 'success' : 'warning')} size="sm">
+                      {isStale ? 'Offline' : (bus.speed > 3 ? 'Moving' : 'Stationary')}
                     </Badge>
                   </div>
 
@@ -303,7 +314,7 @@ export const LiveFleetMap = ({
 
                     <div className="flex items-center gap-1.5 text-slate-400 text-[10px] pt-1 border-t border-slate-100 mt-2">
                       <Clock className="h-3 w-3" />
-                      <span>Updated: {bus.updatedAt ? new Date(bus.updatedAt).toLocaleTimeString() : 'Live'}</span>
+                      <span>Updated: {lastUpdate ? new Date(lastUpdate).toLocaleTimeString() : 'Live'}</span>
                     </div>
                   </div>
                 </div>

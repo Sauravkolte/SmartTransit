@@ -35,10 +35,11 @@ export const AdminLiveMapPage = () => {
     (b.routeNumber || '').toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const movingCount = busList.filter((b) => (b.speed || 0) > 5).length;
+  const movingCount = busList.filter((b) => !b.stale && (b.speed || 0) > 3).length;
   const idleCount = busList.length - movingCount;
-  const avgSpeed = busList.length > 0
-    ? Math.round(busList.reduce((acc, b) => acc + (b.speed || 0), 0) / busList.length)
+  const activeSpeeds = busList.filter((b) => !b.stale && (b.speed || 0) > 0);
+  const avgSpeed = activeSpeeds.length > 0
+    ? Math.round(activeSpeeds.reduce((acc, b) => acc + (b.speed || 0), 0) / activeSpeeds.length)
     : 0;
 
   return (
@@ -113,7 +114,8 @@ export const AdminLiveMapPage = () => {
             ) : (
               filteredBuses.map((bus) => {
                 const isSelected = bus.busId === selectedBusId;
-                const isMoving = (bus.speed || 0) > 5;
+                const isStale = Boolean(bus.stale);
+                const isMoving = !isStale && (bus.speed || 0) > 3;
 
                 return (
                   <button
@@ -134,14 +136,20 @@ export const AdminLiveMapPage = () => {
                         </span>
                       </div>
                       <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
-                        <span>{Math.round(bus.speed || 0)} km/h</span>
-                        <span>&middot;</span>
-                        <span>{Math.round(bus.heading || 0)}&deg;</span>
+                        {isStale ? (
+                          <span className="text-slate-400">No active driver session</span>
+                        ) : (
+                          <>
+                            <span>{Math.round(bus.speed || 0)} km/h</span>
+                            <span>&middot;</span>
+                            <span>{Math.round(bus.heading || 0)}&deg;</span>
+                          </>
+                        )}
                       </div>
                     </div>
 
-                    <Badge variant={isMoving ? 'success' : 'warning'} size="sm">
-                      {isMoving ? 'Moving' : 'Idle'}
+                    <Badge variant={isStale ? 'secondary' : (isMoving ? 'success' : 'warning')} size="sm">
+                      {isStale ? 'Offline' : (isMoving ? 'Moving' : 'Stationary')}
                     </Badge>
                   </button>
                 );

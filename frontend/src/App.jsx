@@ -25,11 +25,13 @@ import AdminAlertsPage from './pages/admin/AdminAlertsPage';
 import AdminReportsPage from './pages/admin/AdminReportsPage';
 import AdminSettingsPage from './pages/admin/AdminSettingsPage';
 
+// Driver Portal Page
+import DriverConsolePage from './pages/driver/DriverConsolePage';
+
 // Passenger Portal Pages
 import PassengerHomePage from './pages/passenger/PassengerHomePage';
 import PassengerLiveMapPage from './pages/passenger/PassengerLiveMapPage';
 import PassengerRoutesPage from './pages/passenger/PassengerRoutesPage';
-import PassengerFavoritesPage from './pages/passenger/PassengerFavoritesPage';
 import PassengerProfilePage from './pages/passenger/PassengerProfilePage';
 import NotFoundPage from './pages/NotFoundPage';
 
@@ -72,20 +74,23 @@ export const App = () => {
           <Route path="settings" element={<AdminSettingsPage />} />
         </Route>
 
+        {/* Driver Portal (Protected) */}
+        <Route
+          path="/driver"
+          element={
+            <ProtectedRoute allowedRoles={['ROLE_DRIVER', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN']}>
+              <DriverConsolePage />
+            </ProtectedRoute>
+          }
+        />
+
         {/* Passenger Portal (Public & Authenticated) */}
         <Route element={<PassengerLayout />}>
           <Route path="/" element={<PassengerLiveMapPage />} />
           <Route path="/home" element={<PassengerHomePage />} />
           <Route path="/map" element={<PassengerLiveMapPage />} />
           <Route path="/routes" element={<PassengerRoutesPage />} />
-          <Route
-            path="/favorites"
-            element={
-              <ProtectedRoute allowedRoles={['ROLE_PASSENGER', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN']}>
-                <PassengerFavoritesPage />
-              </ProtectedRoute>
-            }
-          />
+          {/* Favorites route removed per user request */}
           <Route
             path="/profile"
             element={
