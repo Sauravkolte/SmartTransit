@@ -74,7 +74,8 @@ export const App = () => {
 
         {/* Passenger Portal (Public & Authenticated) */}
         <Route element={<PassengerLayout />}>
-          <Route path="/" element={<PassengerHomePage />} />
+          <Route path="/" element={<PassengerLiveMapPage />} />
+          <Route path="/home" element={<PassengerHomePage />} />
           <Route path="/map" element={<PassengerLiveMapPage />} />
           <Route path="/routes" element={<PassengerRoutesPage />} />
           <Route

@@ -48,7 +48,17 @@ export const Navbar = ({ onToggleSidebar }) => {
         </div>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-white hover:border-transit-400 hover:text-transit-600 transition-all active:scale-95"
+          title="Switch to Commuter Passenger View"
+        >
+          <span className="text-sm">🌍</span>
+          <span className="hidden sm:inline">Passenger Live Map</span>
+        </button>
+
         <button
           type="button"
           onClick={() => navigate('/admin/alerts')}

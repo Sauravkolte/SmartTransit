@@ -29,6 +29,13 @@ public class TrackingController {
         return ApiResponse.success("Live bus location retrieved", response);
     }
 
+    @GetMapping("/fleet")
+    @Operation(summary = "Get global active fleet tracking", description = "Retrieves live location data for all active buses currently in operation")
+    public ApiResponse<List<LiveBusLocationDto>> getLiveFleet() {
+        List<LiveBusLocationDto> response = telemetryService.getLiveFleet();
+        return ApiResponse.success("Global fleet live telemetry retrieved", response);
+    }
+
     @GetMapping("/route/{routeId}")
     @Operation(summary = "Get live buses on route", description = "Retrieves live coordinates of all active buses currently operating trips on this route")
     public ApiResponse<List<LiveBusLocationDto>> getRouteBuses(@PathVariable UUID routeId) {
