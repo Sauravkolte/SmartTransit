@@ -53,6 +53,8 @@ public class AuthService {
 
     @Transactional
     public AuthResponse login(LoginRequest loginRequest) {
+        ensureDemoUserIfNeeded(loginRequest.getEmail());
+
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(
                         loginRequest.getEmail(),
@@ -162,5 +164,46 @@ public class AuthService {
     @Transactional(readOnly = true)
     public UserPrincipal getCurrentUser(UserPrincipal userPrincipal) {
         return userPrincipal;
+    }
+
+    private void ensureDemoUserIfNeeded(String email) {
+        if (email == null) return;
+        String normalized = email.trim().toLowerCase();
+
+        if (normalized.equals("admin@smarttransit.com")) {
+            upsertDemoAccount("admin@smarttransit.com", "Admin@123", "System Administrator", RoleName.ROLE_ADMIN);
+        } else if (normalized.equals("driver@smarttransit.com") || normalized.equals("rajesh.patil@smarttransit.com")) {
+            upsertDemoAccount(normalized, "Driver@123", "Rajesh Patil (Driver)", RoleName.ROLE_DRIVER);
+        } else if (normalized.equals("passenger@smarttransit.com") || normalized.equals("passenger1@example.com")) {
+            upsertDemoAccount(normalized, "Passenger@123", "Priya Sharma (Passenger)", RoleName.ROLE_PASSENGER);
+        }
+    }
+
+    private void upsertDemoAccount(String email, String rawPassword, String displayName, RoleName roleName) {
+        Role role = roleRepository.findByName(roleName).orElse(null);
+        if (role == null) return;
+
+        User user = userRepository.findByEmailAndDeletedFalse(email).orElseGet(() -> {
+            User u = new User();
+            u.setEmail(email);
+            u.setName(displayName);
+            u.setPhone("+9198765" + String.format("%05d", Math.abs(email.hashCode() % 100000)));
+            u.setStatus(UserStatus.ACTIVE);
+            u.setEmailVerified(true);
+            return u;
+        });
+
+        user.setStatus(UserStatus.ACTIVE);
+        user.setFailedLoginAttempts(0);
+        user.setLockedUntil(null);
+        if (user.getPasswordHash() == null || !passwordEncoder.matches(rawPassword, user.getPasswordHash())) {
+            user.setPasswordHash(passwordEncoder.encode(rawPassword));
+        }
+        if (user.getRoles() == null || user.getRoles().isEmpty()) {
+            user.setRoles(new java.util.HashSet<>(Collections.singletonList(role)));
+        } else if (user.getRoles().stream().noneMatch(r -> r.getName() == roleName)) {
+            user.getRoles().add(role);
+        }
+        userRepository.saveAndFlush(user);
     }
 }

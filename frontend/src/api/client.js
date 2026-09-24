@@ -14,11 +14,17 @@ export const apiClient = axios.create({
 apiClient.interceptors.request.use(
   (config) => {
     try {
-      const storedAuth = localStorage.getItem('smarttransit-auth');
-      if (storedAuth) {
-        const { state } = JSON.parse(storedAuth);
-        if (state?.accessToken) {
-          config.headers.Authorization = `Bearer ${state.accessToken}`;
+      const isAuthEndpoint =
+        config.url?.includes('/auth/login') ||
+        config.url?.includes('/auth/register') ||
+        config.url?.includes('/auth/refresh');
+      if (!isAuthEndpoint) {
+        const storedAuth = localStorage.getItem('smarttransit-auth');
+        if (storedAuth) {
+          const { state } = JSON.parse(storedAuth);
+          if (state?.accessToken) {
+            config.headers.Authorization = `Bearer ${state.accessToken}`;
+          }
         }
       }
     } catch (e) {
