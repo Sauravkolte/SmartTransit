@@ -6,6 +6,8 @@ import useAuthStore from '../../store/useAuthStore';
 import useTrackingStore from '../../store/useTrackingStore';
 import LiveFleetMap from '../../components/map/LiveFleetMap';
 import Badge from '../../components/common/Badge';
+import DarkModeToggle from '../../components/common/DarkModeToggle';
+
 
 const haversineKm = (lat1, lon1, lat2, lon2) => {
   const R = 6371;
@@ -363,6 +365,9 @@ export const DriverConsolePage = () => {
             Passenger Map
           </NavLink>
 
+          {/* Dark Mode Toggle */}
+          <DarkModeToggle variant="dark" />
+
           <div className="flex items-center gap-2 pl-2 border-l border-slate-800">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-500 text-slate-950 font-bold text-sm">
               {(user?.name || 'D').charAt(0).toUpperCase()}
@@ -378,6 +383,7 @@ export const DriverConsolePage = () => {
           </div>
         </div>
       </header>
+
 
       {stopSuccessMsg && (
         <div className="bg-emerald-500/20 border-b border-emerald-500/40 px-4 py-2 text-xs text-emerald-300 flex items-center justify-center gap-2">
