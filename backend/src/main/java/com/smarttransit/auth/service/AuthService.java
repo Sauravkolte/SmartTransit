@@ -105,7 +105,7 @@ public class AuthService {
         user.setName(registerRequest.getName());
         user.setEmail(registerRequest.getEmail());
         user.setPasswordHash(passwordEncoder.encode(registerRequest.getPassword()));
-        user.setPhone(registerRequest.getPhone());
+        user.setPhone((registerRequest.getPhone() != null && !registerRequest.getPhone().isBlank()) ? registerRequest.getPhone().trim() : null);
         user.setStatus(UserStatus.ACTIVE);
         user.setEmailVerified(false);
 
