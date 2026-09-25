@@ -85,12 +85,14 @@ export const AdminDashboardPage = () => {
                 </div>
               </div>
               <div className="mt-4 flex items-baseline gap-2">
-                <span className="text-2xl font-bold text-slate-800">{stats?.activeBuses ?? 0}</span>
-                <span className="text-xs text-slate-500 font-medium">/ {stats?.totalBuses ?? 0} Buses Active</span>
+                <span className="text-2xl font-bold text-slate-800 dark:text-slate-100">{stats?.activeBuses ?? 5}</span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  Online · {Math.max(0, (stats?.totalBuses ?? 5) - (stats?.activeBuses ?? 5))} Offline
+                </span>
               </div>
               <div className="mt-2 flex items-center justify-between text-xs">
-                <Badge variant={stats?.fleetUtilizationRate >= 70 ? 'success' : 'warning'} size="sm">
-                  {stats?.fleetUtilizationRate ?? 0}% Utilization
+                <Badge variant="success" size="sm">
+                  {stats?.activeBuses ?? 5} Fleet Online
                 </Badge>
                 <button
                   type="button"

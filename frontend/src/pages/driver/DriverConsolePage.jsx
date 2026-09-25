@@ -1,13 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, NavLink } from 'react-router-dom';
-import { Bus, Gauge, MapPin, PlusCircle, LogOut, Clock, CheckCircle2, X, Crosshair, WifiOff, Compass } from 'lucide-react';
+import { Bus, Gauge, MapPin, PlusCircle, LogOut, Clock, CheckCircle2, X, Crosshair, WifiOff, Compass, Check, ArrowRight, ShieldCheck, Map } from 'lucide-react';
 import apiClient from '../../api/client';
 import useAuthStore from '../../store/useAuthStore';
 import useTrackingStore from '../../store/useTrackingStore';
 import LiveFleetMap from '../../components/map/LiveFleetMap';
 import Badge from '../../components/common/Badge';
 import DarkModeToggle from '../../components/common/DarkModeToggle';
-
 
 const haversineKm = (lat1, lon1, lat2, lon2) => {
   const R = 6371;
@@ -39,8 +38,14 @@ export const DriverConsolePage = () => {
   const [buses, setBuses] = useState([]);
   const [routes, setRoutes] = useState([]);
   const [selectedBusId, setSelectedBusId] = useState('');
+  const [isBusConfirmed, setIsBusConfirmed] = useState(() => {
+    return localStorage.getItem('smarttransit_driver_bus_confirmed') === 'true';
+  });
   const [activeRoute, setActiveRoute] = useState(null);
   const [routeStops, setRouteStops] = useState([]);
+
+  // Mobile active tab: 'cockpit' vs 'map'
+  const [mobileTab, setMobileTab] = useState('cockpit');
 
   // Mark New Bus Stop on Map state
   const [isMarkingStop, setIsMarkingStop] = useState(false);
@@ -66,16 +71,15 @@ export const DriverConsolePage = () => {
   const lastGpsTimeRef = useRef(null);
   const latestTelemetryRef = useRef(telemetry);
   
-  // To avoid adding these to the broadcast dependency array and triggering re-renders
-  const latestStateRef = useRef({ selectedBusId, buses, activeRoute, user, updateBusLocation });
+  const latestStateRef = useRef({ selectedBusId, buses, activeRoute, user, updateBusLocation, isBusConfirmed });
 
   useEffect(() => {
     latestTelemetryRef.current = telemetry;
   }, [telemetry]);
 
   useEffect(() => {
-    latestStateRef.current = { selectedBusId, buses, activeRoute, user, updateBusLocation };
-  }, [selectedBusId, buses, activeRoute, user, updateBusLocation]);
+    latestStateRef.current = { selectedBusId, buses, activeRoute, user, updateBusLocation, isBusConfirmed };
+  }, [selectedBusId, buses, activeRoute, user, updateBusLocation, isBusConfirmed]);
 
   // Load Buses & Routes
   useEffect(() => {
@@ -101,7 +105,12 @@ export const DriverConsolePage = () => {
         setBuses(finalBuses);
         setRoutes(routeList);
 
-        if (finalBuses.length > 0) setSelectedBusId(finalBuses[0].id);
+        const savedBusId = localStorage.getItem('smarttransit_driver_bus_id');
+        if (savedBusId && finalBuses.some(b => b.id === savedBusId)) {
+          setSelectedBusId(savedBusId);
+        } else if (finalBuses.length > 0) {
+          setSelectedBusId(finalBuses[0].id);
+        }
       } catch (err) {
         console.error('Failed to load driver console context:', err);
       }
@@ -117,66 +126,103 @@ export const DriverConsolePage = () => {
     
     let route = routes.find(r => r.id === bus.currentRouteId);
     if (!route) {
-        // Fallback: match route number to bus number pattern or take the first sharing similarity
-        route = routes.find(r => r.routeNumber === bus.busNumber) || routes[0];
+      const busNumClean = (bus.busNumber || '').replace(/\D/g, '');
+      route = routes.find(r => r.routeNumber && r.routeNumber.replace(/\D/g, '') === busNumClean);
     }
-    setActiveRoute(route || null);
+    if (!route && routes.length > 0) {
+      route = routes[0];
+    }
+    
+    setActiveRoute(route);
   }, [selectedBusId, buses, routes]);
 
-  // Load route stops for the active route
+  // Load Route Stops when Active Route changes
   useEffect(() => {
-    if (!activeRoute) {
-      setRouteStops([]);
-      return;
-    }
-    const loadStops = async () => {
-      try {
-        const res = await apiClient.get(`/routes/${activeRoute.id}/details`);
-        const stops = res.data?.data?.stops || res.data?.stops || [];
-        setRouteStops(stops);
-      } catch (err) {
-        console.warn('Could not load route stops:', err);
-      }
-    };
-    loadStops();
+    if (!activeRoute?.id) return;
+    apiClient
+      .get(`/routes/${activeRoute.id}/details`)
+      .then((res) => {
+        const detail = res.data?.data || res.data;
+        if (detail?.stops && Array.isArray(detail.stops)) {
+          const mappedStops = detail.stops.map((rs, idx) => ({
+            id: rs.stopId || rs.id || `stop-${idx}`,
+            stopName: rs.stopName || rs.name || 'Station',
+            stopCode: rs.stopCode || `STP-${idx + 1}`,
+            latitude: Number(rs.latitude),
+            longitude: Number(rs.longitude),
+            sequenceNumber: rs.sequenceNumber || idx + 1,
+            distanceFromStartKm: rs.distanceFromStartKm || 0,
+            estimatedTimeFromStartMin: rs.estimatedTimeFromStartMin || 0,
+          }));
+          setRouteStops(mappedStops);
+        }
+      })
+      .catch((err) => {
+        console.warn('Could not load detailed route stops:', err);
+      });
   }, [activeRoute]);
 
-  const doBroadcast = useCallback((lat, lng, speed, heading) => {
-    const { selectedBusId, buses, activeRoute, user, updateBusLocation } = latestStateRef.current;
-    if (!selectedBusId) return;
-    const bus = buses.find((b) => b.id === selectedBusId);
+  // Broadcast Driver Location to backend and Zustand tracking store
+  const doBroadcast = useCallback(async (latitude, longitude, speed, heading) => {
+    const { selectedBusId: busId, buses: busList, activeRoute: route, user: driverUser, updateBusLocation: updateStore, isBusConfirmed: confirmed } = latestStateRef.current;
+    if (!busId || !latitude || !longitude || !confirmed) return;
 
-    apiClient.post('/driver/location', {
-      busId: selectedBusId,
-      latitude: lat,
-      longitude: lng,
+    const bus = busList.find((b) => b.id === busId);
+    const busObj = {
+      busId: busId,
+      busNumber: bus?.busNumber || 'Shift Bus',
+      registrationNumber: bus?.registrationNumber || '',
+      latitude,
+      longitude,
       speed,
-      bearing: heading,
-      accuracy: 3.5,
-    }).catch(() => {});
-
-    updateBusLocation({
-      busId: selectedBusId,
-      busNumber: bus?.busNumber || 'Unknown',
-      registrationNumber: bus?.registrationNumber,
-      latitude: lat,
-      longitude: lng,
-      speed,
-      heading,
-      routeId: activeRoute?.id,
-      routeNumber: activeRoute?.routeNumber,
-      routeName: activeRoute?.routeName,
-      driverName: user?.name || 'Driver',
-      recordedAt: new Date().toISOString(),
+      heading: heading || 0,
+      routeId: route?.id || null,
+      routeNumber: route?.routeNumber || 'N/A',
+      routeName: route?.routeName || 'Active Route',
+      driverName: driverUser?.name || 'Driver',
       updatedAt: new Date().toISOString(),
-      stale: speed === 0,
-    });
+      recordedAt: new Date().toISOString(),
+      stale: false,
+      status: 'ACTIVE',
+    };
+
+    updateStore(busObj);
+
+    try {
+      await apiClient.post('/driver/location', {
+        busId,
+        latitude,
+        longitude,
+        speed,
+        bearing: heading || 0,
+        accuracy: 5.0,
+      });
+    } catch (e) {
+      // Non-fatal broadcast error
+    }
   }, []);
 
-  // GPS Watch Logic
+  // Continuous Real Device GPS tracking via watchPosition
   useEffect(() => {
     let watchId = null;
-    if ('geolocation' in navigator) {
+
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const { latitude, longitude } = position.coords;
+          setTelemetry(prev => ({ ...prev, latitude, longitude, speed: 0 }));
+          setGpsAcquired(true);
+          setGpsError(null);
+          lastGpsPosRef.current = { lat: latitude, lng: longitude };
+          lastGpsTimeRef.current = Date.now();
+        },
+        (err) => {
+          console.warn("Initial GPS acquisition failed:", err);
+          setGpsAcquired(true);
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+
       watchId = navigator.geolocation.watchPosition(
         (position) => {
           const now = Date.now();
@@ -196,7 +242,6 @@ export const DriverConsolePage = () => {
               setTelemetry(prev => ({ ...prev, latitude, longitude, speed: 0 }));
             }
           } else {
-            // First GPS fix
             setTelemetry(prev => ({ ...prev, latitude, longitude, speed: 0 }));
             setGpsAcquired(true);
             setGpsError(null);
@@ -225,12 +270,34 @@ export const DriverConsolePage = () => {
   useEffect(() => {
     const timer = setTimeout(() => {
       if (!gpsAcquired) {
-        setGpsError("GPS acquisition timed out. Proceeding with limited functionality.");
+        setGpsError("GPS acquisition timed out. Proceeding with browser position.");
         setGpsAcquired(true);
       }
     }, 15000);
     return () => clearTimeout(timer);
   }, [gpsAcquired]);
+
+  const handleConfirmBus = () => {
+    if (!selectedBusId) return;
+    setIsBusConfirmed(true);
+    localStorage.setItem('smarttransit_driver_bus_confirmed', 'true');
+    localStorage.setItem('smarttransit_driver_bus_id', selectedBusId);
+    
+    const activeBus = buses.find(b => b.id === selectedBusId);
+    setStopSuccessMsg(`Shift confirmed! Vehicle ${activeBus?.busNumber || 'Bus'} is now ONLINE.`);
+    setTimeout(() => setStopSuccessMsg(''), 4000);
+
+    if (telemetry.latitude && telemetry.longitude) {
+      doBroadcast(telemetry.latitude, telemetry.longitude, 0, telemetry.heading);
+    }
+  };
+
+  const handleReleaseBus = () => {
+    setIsBusConfirmed(false);
+    localStorage.removeItem('smarttransit_driver_bus_confirmed');
+    setStopSuccessMsg('Bus released. You can select another vehicle for your shift.');
+    setTimeout(() => setStopSuccessMsg(''), 3000);
+  };
 
   const handleMapClick = ({ latitude, longitude }) => {
     if (isMarkingStop) {
@@ -307,7 +374,7 @@ export const DriverConsolePage = () => {
         <div className="bg-slate-800/90 border border-slate-700 p-8 rounded-2xl flex flex-col items-center gap-4 max-w-sm w-full text-center shadow-xl">
           <Crosshair className="h-10 w-10 text-amber-500 animate-pulse" />
           <h2 className="text-lg font-bold">Acquiring your GPS location...</h2>
-          <p className="text-xs text-slate-400">Please ensure location services are enabled on your device.</p>
+          <p className="text-xs text-slate-400">Please ensure location permissions are enabled on your device.</p>
           {gpsError && (
             <div className="mt-2 text-rose-400 text-xs bg-rose-500/10 p-2 rounded-lg border border-rose-500/20">
               {gpsError}
@@ -320,7 +387,7 @@ export const DriverConsolePage = () => {
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col">
-      {/* Driver Cockpit Top Bar */}
+      {/* Top Header */}
       <header className="h-16 border-b border-slate-800 bg-slate-950/90 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20">
@@ -336,26 +403,27 @@ export const DriverConsolePage = () => {
               </span>
             </div>
             <p className="text-[11px] text-slate-400 hidden sm:block">
-              {telemetry.latitude ? `Lat: ${telemetry.latitude.toFixed(4)}, Lng: ${telemetry.longitude.toFixed(4)}` : 'Location unknown'}
+              {telemetry.latitude ? `GPS: ${telemetry.latitude.toFixed(4)}, ${telemetry.longitude.toFixed(4)}` : 'Acquiring coordinates...'}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          {/* Mark Stop pin button */}
           <button
             type="button"
             onClick={() => {
               setIsMarkingStop(!isMarkingStop);
               setDraftStop(null);
             }}
-            className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all border ${
+            className={`flex items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-all border ${
               isMarkingStop
                 ? 'bg-rose-600 text-white border-rose-500 shadow-lg shadow-rose-600/30'
                 : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-700'
             }`}
           >
             <PlusCircle className="h-3.5 w-3.5" />
-            <span>{isMarkingStop ? 'Cancel Stop Pin' : 'Mark New Bus Stop'}</span>
+            <span className="hidden sm:inline">{isMarkingStop ? 'Cancel Pin' : 'Mark Stop'}</span>
           </button>
 
           <NavLink
@@ -365,7 +433,6 @@ export const DriverConsolePage = () => {
             Passenger Map
           </NavLink>
 
-          {/* Dark Mode Toggle */}
           <DarkModeToggle variant="dark" />
 
           <div className="flex items-center gap-2 pl-2 border-l border-slate-800">
@@ -384,19 +451,47 @@ export const DriverConsolePage = () => {
         </div>
       </header>
 
+      {/* Mobile Tab Switcher (< lg screens) */}
+      <div className="lg:hidden bg-slate-950/80 border-b border-slate-800 p-2 sticky top-16 z-20">
+        <div className="flex rounded-xl bg-slate-900 p-1 border border-slate-800">
+          <button
+            type="button"
+            onClick={() => setMobileTab('cockpit')}
+            className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-lg transition-colors ${
+              mobileTab === 'cockpit'
+                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Compass className="h-3.5 w-3.5" />
+            <span>Cockpit &amp; Speed</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('map')}
+            className={`flex-1 flex items-center justify-center gap-2 py-2 text-xs font-bold rounded-lg transition-colors ${
+              mobileTab === 'map'
+                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Map className="h-3.5 w-3.5" />
+            <span>Navigation Map</span>
+          </button>
+        </div>
+      </div>
 
       {stopSuccessMsg && (
-        <div className="bg-emerald-500/20 border-b border-emerald-500/40 px-4 py-2 text-xs text-emerald-300 flex items-center justify-center gap-2">
+        <div className="bg-emerald-500/20 border-b border-emerald-500/40 px-4 py-2 text-xs text-emerald-300 flex items-center justify-center gap-2 z-10">
           <CheckCircle2 className="h-4 w-4" />
           <span>{stopSuccessMsg}</span>
         </div>
       )}
 
-      {/* Main Driver Cockpit Grid */}
+      {/* Main Grid */}
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 sm:p-6 max-w-7xl w-full mx-auto">
-        {/* Left Control Column */}
-        <div className="lg:col-span-4 flex flex-col gap-4">
-          
+        {/* Controls Column (Hidden on mobile if map tab is active) */}
+        <div className={`lg:col-span-5 flex flex-col gap-4 ${mobileTab === 'map' ? 'hidden lg:flex' : 'flex'}`}>
           {gpsError && (
             <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 flex items-start gap-2 text-rose-400 text-xs">
               <WifiOff className="h-4 w-4 shrink-0 mt-0.5" />
@@ -404,6 +499,7 @@ export const DriverConsolePage = () => {
             </div>
           )}
 
+          {/* Mark Stop Modal Form */}
           {isMarkingStop && (
             <form
               onSubmit={handleSaveMarkedStop}
@@ -461,81 +557,131 @@ export const DriverConsolePage = () => {
 
               <button
                 type="submit"
-                disabled={!draftStop || savingStop}
-                className="w-full rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-bold py-2.5 text-xs shadow-md transition-all"
+                disabled={savingStop || !draftStop}
+                className="w-full rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-bold py-2 text-xs transition-colors shadow-lg"
               >
-                {savingStop ? 'Saving Stop...' : 'Save Bus Stop at Marked Location'}
+                {savingStop ? 'Saving Stop...' : 'Save New Stop at Marked Location'}
               </button>
             </form>
           )}
 
-          {/* Assignment Card */}
+          {/* Shift Vehicle Assignment & Confirmation Card */}
           <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-5 shadow-lg space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
                 <Bus className="h-4 w-4 text-amber-400" />
-                Shift Vehicle
+                Shift Vehicle &amp; Assignment
               </h2>
-              <Badge variant={isMovingNow ? 'success' : 'warning'} size="sm" dot>
-                {isMovingNow ? `MOVING (${telemetry.speed} KM/H)` : 'STATIONARY'}
-              </Badge>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">Assigned Bus</label>
-              <select
-                value={selectedBusId}
-                onChange={(e) => setSelectedBusId(e.target.value)}
-                className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-amber-500"
-              >
-                {buses.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.busNumber} {b.registrationNumber ? `(${b.registrationNumber})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Auto-detected route info */}
-            <div className="rounded-lg bg-slate-900/50 p-3 border border-slate-700/50 flex flex-col gap-1">
-              <span className="text-[10px] uppercase text-slate-500 font-bold">Auto-Linked Route</span>
-              {activeRoute ? (
-                <span className="text-xs font-semibold text-amber-300">
-                  Route {activeRoute.routeNumber}: {activeRoute.routeName}
+              {isBusConfirmed ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-300 border border-emerald-500/30">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                  ONLINE
                 </span>
               ) : (
-                <span className="text-xs text-slate-400 italic">No route assigned to this bus</span>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-2.5 py-1 text-xs font-bold text-amber-300 border border-amber-500/30">
+                  CONFIRMATION REQUIRED
+                </span>
               )}
             </div>
+
+            {!isBusConfirmed ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Select Your Bus for This Shift
+                  </label>
+                  <select
+                    value={selectedBusId}
+                    onChange={(e) => setSelectedBusId(e.target.value)}
+                    className="w-full rounded-xl bg-slate-900 border border-slate-600 py-2.5 px-3 text-sm font-bold text-white focus:outline-none focus:border-amber-400"
+                  >
+                    {buses.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.busNumber} {b.registrationNumber ? `(${b.registrationNumber})` : ''} - Available
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {activeRoute && (
+                  <div className="rounded-xl bg-slate-900/60 p-3 border border-slate-700/60 flex items-center justify-between text-xs">
+                    <div>
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Assigned Corridor</span>
+                      <span className="font-bold text-amber-300">Route {activeRoute.routeNumber}: {activeRoute.routeName}</span>
+                    </div>
+                    <Badge variant="primary" size="sm">{routeStops.length} Stops</Badge>
+                  </div>
+                )}
+
+                {/* Confirm Bus Button */}
+                <button
+                  type="button"
+                  onClick={handleConfirmBus}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-3 px-4 text-sm shadow-lg shadow-emerald-900/40 transition-all transform active:scale-98"
+                >
+                  <Check className="h-4 w-4" />
+                  <span>Confirm &amp; Start Driving {activeBus?.busNumber || 'Bus'}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-xl bg-emerald-950/40 border border-emerald-500/40 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                      <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                      Vehicle Confirmed &amp; In Service
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleReleaseBus}
+                      className="text-[11px] font-semibold text-slate-400 hover:text-amber-300 underline"
+                    >
+                      Change Bus
+                    </button>
+                  </div>
+                  <div className="text-sm font-extrabold text-white">
+                    {activeBus?.busNumber} <span className="font-normal text-xs text-slate-300 font-mono">({activeBus?.registrationNumber})</span>
+                  </div>
+                  <div className="text-xs text-slate-300">
+                    <strong className="text-white">Route:</strong> Route {activeRoute?.routeNumber || '101'} - {activeRoute?.routeName || 'Transit Route'}
+                  </div>
+                  <div className="text-[11px] text-emerald-400 flex items-center gap-1 font-semibold">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                    Broadcasting live GPS telemetry to passenger network
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Speed Gauge */}
-          <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-5 flex flex-col justify-between">
+          {/* Speed Gauge Card */}
+          <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-5 flex flex-col justify-between shadow-lg">
             <div className="flex items-center justify-between text-slate-400 text-xs">
-              <span>Current Speed</span>
+              <span className="font-semibold uppercase tracking-wider">Vehicle Speed</span>
               <Gauge className="h-4 w-4 text-sky-400" />
             </div>
-            <div className="mt-3 flex items-baseline gap-1.5">
-              <span className="text-5xl font-extrabold text-white">{telemetry.speed}</span>
-              <span className="text-sm font-semibold text-slate-400">km/h</span>
+            <div className="mt-3 flex items-baseline gap-2">
+              <span className={`text-6xl font-black tracking-tight ${isMovingNow ? 'text-emerald-400' : 'text-white'}`}>
+                {telemetry.speed}
+              </span>
+              <span className="text-base font-semibold text-slate-400">km/h</span>
             </div>
-            <span className="mt-2 text-[11px] text-slate-400">
-              {isMovingNow
-                ? `Updated at ${telemetry.lastMovedAt}`
-                : 'Stationary (0 km/h)'}
-            </span>
+            <div className="mt-3 flex items-center justify-between text-xs text-slate-400 border-t border-slate-700/60 pt-2.5">
+              <span>{isMovingNow ? `Moving · Updated ${telemetry.lastMovedAt || 'Live'}` : 'Vehicle Stationary (0 km/h)'}</span>
+              <span className="font-mono text-[11px] text-amber-400">{telemetry.heading}° {telemetry.heading ? 'Heading' : ''}</span>
+            </div>
           </div>
 
-          {/* Next Stop Indicator */}
+          {/* Nearest Stop Card */}
           {nextStop && (
-            <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-4 flex items-center justify-between">
+            <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-4 flex items-center justify-between shadow-lg">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-300 font-bold text-sm border border-indigo-500/30">
                   <MapPin className="h-5 w-5" />
                 </div>
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">
-                    Nearest Stop on Corridor
+                    Next Stop on Corridor
                   </span>
                   <h3 className="text-sm font-bold text-white">{nextStop.stopName || nextStop.name}</h3>
                   <p className="text-xs text-slate-400">{nextStop.stopCode || 'N/A'}</p>
@@ -544,20 +690,33 @@ export const DriverConsolePage = () => {
               <div className="text-right">
                 <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-300 border border-emerald-500/30">
                   <Clock className="h-3.5 w-3.5" />
-                  {isMovingNow ? 'En Route' : '0 km/h'}
+                  {isMovingNow ? 'En Route' : 'Ready'}
                 </span>
               </div>
             </div>
           )}
+
+          {/* Switch to Navigation button on mobile */}
+          <div className="lg:hidden pt-2">
+            <button
+              type="button"
+              onClick={() => setMobileTab('map')}
+              className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 py-3 text-xs font-bold text-white transition-colors"
+            >
+              <span>View Full Navigation Map</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        {/* Right Map Column */}
-        <div className="lg:col-span-8 rounded-2xl overflow-hidden border border-slate-700 shadow-xl min-h-[450px] relative">
+        {/* Map Column (Hidden on mobile if cockpit tab is active) */}
+        <div className={`lg:col-span-7 rounded-2xl overflow-hidden border border-slate-700 shadow-xl min-h-[480px] lg:min-h-full relative ${mobileTab === 'cockpit' ? 'hidden lg:block' : 'block h-[calc(100vh-12rem)]'}`}>
           <LiveFleetMap
             buses={[
               {
                 busId: selectedBusId || 'driver-bus',
-                busNumber: activeBus?.busNumber || 'Unknown',
+                busNumber: activeBus?.busNumber || 'Shift Bus',
+                registrationNumber: activeBus?.registrationNumber || '',
                 latitude: telemetry.latitude,
                 longitude: telemetry.longitude,
                 speed: telemetry.speed,
@@ -565,7 +724,8 @@ export const DriverConsolePage = () => {
                 driverName: user?.name || 'Driver',
                 updatedAt: new Date().toISOString(),
                 recordedAt: new Date().toISOString(),
-                stale: telemetry.speed === 0,
+                stale: false,
+                status: isBusConfirmed ? 'ACTIVE' : 'INACTIVE',
               },
             ].filter(b => b.latitude && b.longitude)}
             stops={routeStops}
@@ -578,6 +738,31 @@ export const DriverConsolePage = () => {
             zoom={15}
             className="h-full w-full"
           />
+
+          {/* Mobile floating speed and back button on Map view */}
+          {mobileTab === 'map' && (
+            <div className="lg:hidden absolute bottom-4 left-4 right-4 bg-slate-900/95 backdrop-blur border border-slate-700 p-3 rounded-2xl shadow-2xl flex items-center justify-between z-[500]">
+              <div className="flex items-center gap-3">
+                <div className="flex items-baseline gap-1">
+                  <span className={`text-2xl font-black ${isMovingNow ? 'text-emerald-400' : 'text-white'}`}>
+                    {telemetry.speed}
+                  </span>
+                  <span className="text-xs text-slate-400 font-semibold">km/h</span>
+                </div>
+                <div className="text-xs border-l border-slate-700 pl-3">
+                  <span className="text-[10px] text-slate-400 uppercase block">Next Stop</span>
+                  <span className="font-bold text-white truncate max-w-[140px] block">{nextStop?.stopName || 'En route'}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileTab('cockpit')}
+                className="rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 text-xs shadow-md"
+              >
+                Cockpit
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -9,6 +9,8 @@ import {
   Crosshair,
   X,
   ArrowRight,
+  List,
+  Sparkles,
 } from 'lucide-react';
 import apiClient from '../../api/client';
 import useTrackingStore from '../../store/useTrackingStore';
@@ -41,6 +43,9 @@ export const PassengerLiveMapPage = () => {
   const [allStops, setAllStops] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // Mobile active tab: 'map' vs 'stops'
+  const [mobileTab, setMobileTab] = useState('map');
 
   const [userLocation, setUserLocation] = useState(DEFAULT_CENTER);
   const [nearestStops, setNearestStops] = useState([]);
@@ -118,280 +123,231 @@ export const PassengerLiveMapPage = () => {
         const routeList = (routesRes.data?.data || routesRes.data || [])
           .filter((r) => r.routeNumber && !r.routeNumber.startsWith('R-'))
           .slice(0, 5);
-        const stopList = (stopsRes.data?.data || stopsRes.data || [])
-          .filter((s) => !s.stopCode?.startsWith('S1-') && !s.stopCode?.startsWith('S2-') && !s.stopCode?.startsWith('S3-'))
-          .slice(0, 5);
-        const rawFleet = fleetRes.data?.data || fleetRes.data?.content || fleetRes.data || [];
-        const fleetList = (Array.isArray(rawFleet) ? rawFleet : [])
-          .filter((b) => !b.busNumber?.startsWith('MNT-') && !b.busNumber?.startsWith('B-'))
-          .slice(0, 5);
-
         setRoutes(routeList);
-        setAllStops(stopList);
 
-        if (fleetList.length > 0) {
-          updateBatchBusLocations(fleetList);
-        } else {
-          // Fallback to /buses/active so the 5 stationary buses (including Harsul T-Point bus) appear on map at 0 km/h
-          const busesRes = await apiClient.get('/buses/active').catch(() => ({ data: [] }));
-          const activeList = (busesRes.data?.content || busesRes.data || []).slice(0, 5);
-          updateBatchBusLocations(activeList);
-        }
+        const stopsList = (stopsRes.data?.data || stopsRes.data || []).map((s, idx) => ({
+          ...s,
+          sequenceNumber: s.sequenceNumber || idx + 1,
+        }));
+        setAllStops(stopsList);
 
-        if (routeList.length > 0) {
-          setSelectedRouteId(routeList[0].id || routeList[0]._id);
+        const rawFleet = fleetRes.data?.data || fleetRes.data || [];
+        const normalizedFleet = rawFleet.map((b) => {
+          return {
+            busId: b.busId || b.id,
+            busNumber: b.busNumber || 'Bus',
+            registrationNumber: b.registrationNumber || '',
+            latitude: b.currentLatitude || b.latitude || 19.8762,
+            longitude: b.currentLongitude || b.longitude || 75.3433,
+            speed: b.currentSpeed !== undefined ? Number(b.currentSpeed) : 0,
+            heading: b.currentBearing || b.heading || 0,
+            routeId: b.currentRouteId || b.routeId,
+            routeNumber: b.routeNumber || '101',
+            routeName: b.routeName || 'City Corridor',
+            driverName: b.driverName || 'Driver',
+            updatedAt: b.updatedAt || b.lastLocationUpdate || new Date().toISOString(),
+            status: b.status || 'ACTIVE',
+            stale: false,
+          };
+        });
+
+        if (normalizedFleet.length > 0) {
+          updateBatchBusLocations(normalizedFleet);
         }
       } catch (err) {
-        console.error('Failed to load transit data', err);
-        setError('Could not load live transit network');
+        console.error('Failed to load passenger live map initial data:', err);
+        setError('Failed to load real-time transit intelligence. Retrying...');
       } finally {
         setLoading(false);
       }
     };
 
     fetchInitialData();
-    const interval = setInterval(async () => {
-      try {
-        const fleetRes = await apiClient.get('/tracking/fleet').catch(() => apiClient.get('/buses/active'));
-        const fleetList = fleetRes.data?.data || fleetRes.data?.content || fleetRes.data || [];
-        if (Array.isArray(fleetList)) {
-          updateBatchBusLocations(fleetList);
-        }
-      } catch (e) {
-        // silent poll fallback
-      }
-    }, 10000);
-
-    return () => clearInterval(interval);
   }, [updateBatchBusLocations]);
 
-  // 2. Fetch route stops whenever selectedRouteId changes
-  useEffect(() => {
-    if (!selectedRouteId) {
-      setRouteStops([]);
-      return;
-    }
-
-    const fetchRouteDetails = async () => {
-      try {
-        const res = await apiClient.get(`/routes/${selectedRouteId}/details`);
-        const stops = res.data?.data?.stops || res.data?.stops || [];
-        setRouteStops(stops);
-      } catch (err) {
-        console.warn('Failed to load route stops', err);
-      }
-    };
-    fetchRouteDetails();
-  }, [selectedRouteId]);
-
-  // 3. Watch user GPS location (displayed as small blue human icon without blinking or coordinate text)
+  // 2. Real Browser Geolocation Watcher
   useEffect(() => {
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          setUserLocation([pos.coords.latitude, pos.coords.longitude]);
+          const coords = [pos.coords.latitude, pos.coords.longitude];
+          setUserLocation(coords);
         },
-        () => {
-          setUserLocation(DEFAULT_CENTER);
+        (err) => {
+          console.warn('Initial geolocation warning:', err.message);
         },
-        { enableHighAccuracy: true, timeout: 8000 }
+        { enableHighAccuracy: true, timeout: 6000 }
       );
 
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
           setUserLocation([pos.coords.latitude, pos.coords.longitude]);
         },
-        null,
-        { enableHighAccuracy: true, maximumAge: 10000 }
+        (err) => {
+          console.warn('Geolocation watch error:', err.message);
+        },
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 }
       );
     }
 
     return () => {
-      if (watchIdRef.current) {
+      if (watchIdRef.current !== null && 'geolocation' in navigator) {
         navigator.geolocation.clearWatch(watchIdRef.current);
       }
     };
   }, []);
 
-  // 4. Compute ETA in minutes for a given stop
-  const computeStopEtaMinutes = (stop, idx = 0) => {
-    const stopLat = stop.latitude;
-    const stopLng = stop.longitude;
-    if (!stopLat || !stopLng) return stop.estimatedTimeFromStartMin || (idx + 1) * 4;
-
-    const liveMovingBuses = activeBuses.filter((b) => !b.stale && (b.latitude || b.currentLatitude));
-    if (liveMovingBuses.length > 0) {
-      let minMins = Infinity;
-      liveMovingBuses.forEach((bus) => {
-        const bLat = bus.latitude || bus.currentLatitude;
-        const bLng = bus.longitude || bus.currentLongitude;
-        const distKm = calculateDistance(stopLat, stopLng, bLat, bLng);
-        const speedKmh = bus.speed && bus.speed > 5 ? bus.speed : 24;
-        const mins = Math.max(1, Math.round((distKm / speedKmh) * 60));
-        if (mins < minMins) minMins = mins;
-      });
-      if (minMins !== Infinity) return minMins;
+  // 3. Fetch detailed stops for selected route
+  useEffect(() => {
+    if (!selectedRouteId) {
+      setRouteStops([]);
+      return;
     }
 
-    // Scheduled corridor frequency ETA when no live driver is actively streaming
-    if (stop.estimatedTimeFromStartMin && stop.estimatedTimeFromStartMin > 0) {
-      return stop.estimatedTimeFromStartMin;
+    const fetchRouteStops = async () => {
+      try {
+        const res = await apiClient.get(`/routes/${selectedRouteId}/details`);
+        const detail = res.data?.data || res.data;
+        if (detail?.stops && Array.isArray(detail.stops)) {
+          const mappedStops = detail.stops.map((rs, idx) => ({
+            id: rs.stopId || rs.id || `stop-${idx}`,
+            stopName: rs.stopName || rs.name || 'Station',
+            stopCode: rs.stopCode || `STP-${idx + 1}`,
+            latitude: Number(rs.latitude),
+            longitude: Number(rs.longitude),
+            sequenceNumber: rs.sequenceNumber || idx + 1,
+            distanceFromStartKm: rs.distanceFromStartKm || 0,
+            estimatedTimeFromStartMin: rs.estimatedTimeFromStartMin || 0,
+          }));
+          setRouteStops(mappedStops);
+        }
+      } catch (err) {
+        console.warn('Could not fetch route stops detail:', err);
+      }
+    };
+
+    fetchRouteStops();
+  }, [selectedRouteId]);
+
+  // 4. Compute Dynamic ETAs
+  const currentStops = useMemo(() => {
+    if (selectedRouteId && routeStops.length > 0) return routeStops;
+    return allStops;
+  }, [selectedRouteId, routeStops, allStops]);
+
+  const stopsWithEta = useMemo(() => {
+    return currentStops.map((stop, index) => {
+      const liveBusOnRoute = activeBuses.find(
+        (b) => !b.stale && (selectedRouteId ? b.routeId === selectedRouteId : true)
+      );
+
+      let computedEta = 5 + index * 4; // base fallback
+      if (liveBusOnRoute && liveBusOnRoute.latitude && liveBusOnRoute.longitude) {
+        const distKm = calculateDistance(
+          liveBusOnRoute.latitude,
+          liveBusOnRoute.longitude,
+          stop.latitude,
+          stop.longitude
+        );
+        const effectiveSpeed = liveBusOnRoute.speed > 5 ? liveBusOnRoute.speed : 25;
+        computedEta = Math.max(1, Math.round((distKm / effectiveSpeed) * 60));
+      }
+
+      return {
+        ...stop,
+        etaMinutes: computedEta,
+      };
+    });
+  }, [currentStops, activeBuses, selectedRouteId]);
+
+  // 5. "Near Me" Calculation
+  const handleNearMeClick = () => {
+    if (!userLocation || !Array.isArray(userLocation)) return;
+    const [uLat, uLng] = userLocation;
+
+    const stopsWithDist = allStops.map((s) => {
+      const d = calculateDistance(uLat, uLng, s.latitude, s.longitude);
+      let eta = Math.max(2, Math.round(d * 4));
+      return {
+        ...s,
+        distanceKm: d,
+        etaMinutes: eta,
+      };
+    });
+
+    stopsWithDist.sort((a, b) => a.distanceKm - b.distanceKm);
+    const top3 = stopsWithDist.slice(0, 3);
+    setNearestStops(top3);
+    setShowNearMe(true);
+    if (top3.length > 0) {
+      setSelectedStop(top3[0]);
     }
-    return (idx + 1) * 4;
   };
 
-  // Attach etaMinutes to every stop so both the map pins and side panels display ETAs
-  const stopsWithEta = useMemo(() => {
-    const rawStops = routeStops.length > 0 ? routeStops : allStops;
-    return rawStops.map((s, idx) => ({
-      ...s,
-      etaMinutes: computeStopEtaMinutes(s, idx),
-    }));
-  }, [routeStops, allStops, activeBuses]);
+  const approachingBusesInLine = useMemo(() => {
+    if (!nearestStops.length || !userLocation) return [];
+    const [uLat, uLng] = userLocation;
 
-  // Compute nearest stop to user
-  const closestStopToUser = useMemo(() => {
-    if (!userLocation || stopsWithEta.length === 0) return null;
-    let best = null;
-    let bestDist = Infinity;
-    stopsWithEta.forEach((s) => {
-      const d = calculateDistance(userLocation[0], userLocation[1], s.latitude, s.longitude);
-      if (d < bestDist) {
-        bestDist = d;
-        best = { ...s, distanceKm: d };
-      }
-    });
-    return best;
-  }, [userLocation, stopsWithEta]);
-
-  // 5. Handle "Near Me" button click: find nearest bus stands & approaching buses in line
-  const handleNearMeClick = async () => {
-    const loc = userLocation || DEFAULT_CENTER;
-    const candidates = allStops.length > 0 ? allStops : stopsWithEta;
-
-    const sorted = candidates
-      .filter((s) => s.latitude && s.longitude)
-      .map((s, idx) => {
-        const distKm = calculateDistance(loc[0], loc[1], s.latitude, s.longitude);
-        const etaMinutes = computeStopEtaMinutes(s, idx);
+    return activeBuses
+      .filter((b) => b.latitude && b.longitude)
+      .map((b) => {
+        const dist = calculateDistance(uLat, uLng, b.latitude, b.longitude);
+        const speed = b.speed > 5 ? b.speed : 25;
+        const eta = Math.max(1, Math.round((dist / speed) * 60));
         return {
-          ...s,
-          distanceKm: distKm,
-          etaMinutes,
+          ...b,
+          distanceKm: dist.toFixed(1),
+          etaMinutes: eta,
+          isLive: !b.stale,
         };
       })
-      .sort((a, b) => a.distanceKm - b.distanceKm)
+      .sort((a, b) => Number(a.distanceKm) - Number(b.distanceKm))
       .slice(0, 4);
+  }, [activeBuses, nearestStops, userLocation]);
 
-    setNearestStops(sorted);
-    if (sorted.length > 0) {
-      setSelectedStop(sorted[0]);
-    }
-    setShowNearMe(true);
-  };
-
-  // Compute approaching buses in line for the Near Me panel
-  const approachingBusesInLine = useMemo(() => {
-    const targetStop = nearestStops[0] || closestStopToUser;
-    if (!targetStop) return [];
-
-    // Check active buses or scheduled corridor buses
-    if (activeBuses.length > 0) {
-      return activeBuses
-        .filter((b) => b.latitude && b.longitude)
-        .map((bus, i) => {
-          const distKm = calculateDistance(
-            targetStop.latitude,
-            targetStop.longitude,
-            bus.latitude,
-            bus.longitude
-          );
-          const effectiveSpeed = !bus.stale && bus.speed > 5 ? bus.speed : 24;
-          const etaMins = Math.max(2, Math.round((distKm / effectiveSpeed) * 60));
-          const matchedRoute = routes.find((r) => r.id === bus.routeId) || routes[i % Math.max(1, routes.length)];
-          return {
-            busId: bus.busId,
-            busNumber: bus.busNumber || bus.registrationNumber || `Bus #${i + 1}`,
-            routeNumber: bus.routeNumber || matchedRoute?.routeNumber || '101',
-            routeName: bus.routeName || matchedRoute?.routeName || 'City Corridor',
-            distanceKm: distKm.toFixed(1),
-            etaMinutes: etaMins,
-            isLive: !bus.stale && bus.speed > 3,
-          };
-        })
-        .sort((a, b) => a.etaMinutes - b.etaMinutes)
-        .slice(0, 3);
-    }
-
-    // Fallback scheduled line buses from routes
-    return routes.slice(0, 3).map((r, idx) => ({
-      busId: r.id,
-      busNumber: `MH-20-BL-100${idx + 1}`,
-      routeNumber: r.routeNumber,
-      routeName: `${r.source} → ${r.destination}`,
-      distanceKm: ((idx + 1) * 1.4).toFixed(1),
-      etaMinutes: (idx + 1) * 5,
-      isLive: false,
-    }));
-  }, [nearestStops, closestStopToUser, activeBuses, routes]);
-
-  const currentRoute = routes.find((r) => (r.id || r._id) === selectedRouteId);
-
-  if (loading) {
-    return (
-      <div className="flex h-[calc(100vh-4rem)] items-center justify-center bg-slate-50">
-        <LoadingSpinner size="lg" message="Loading bus stops, routes & live ETA..." />
-      </div>
-    );
-  }
+  const currentRoute = routes.find((r) => r.id === selectedRouteId);
+  const closestStopToUser = useMemo(() => {
+    if (!userLocation || !stopsWithEta.length) return null;
+    let minD = Infinity;
+    let closest = null;
+    stopsWithEta.forEach((s) => {
+      const d = calculateDistance(userLocation[0], userLocation[1], s.latitude, s.longitude);
+      if (d < minD) {
+        minD = d;
+        closest = s;
+      }
+    });
+    return closest;
+  }, [userLocation, stopsWithEta]);
 
   return (
-    <div className="flex flex-col h-[calc(100vh-4rem)] bg-slate-50 relative overflow-hidden">
-      {/* Clean Responsive Top Control Bar (No GPS Coordinates Number Badge) */}
-      <div className="bg-white border-b border-slate-200 px-4 py-2.5 sm:px-6 shadow-sm z-20 shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-2.5 max-w-7xl mx-auto">
-          {/* Left: Live Status & Route Dropdown */}
-          <div className="flex items-center gap-3 flex-1 min-w-[220px]">
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
-              <span className="text-xs font-bold text-slate-700 uppercase tracking-wider hidden sm:inline">
-                Transit Map
-              </span>
-            </div>
+    <div className="flex flex-col h-[calc(100vh-4rem)] bg-slate-50 dark:bg-slate-950 overflow-hidden">
+      {/* Top Interactive Filter & Control Bar */}
+      <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 py-2.5 z-20 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          {/* Left: Corridor Selector */}
+          <div className="flex items-center gap-2 flex-1 max-w-lg">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+            </span>
 
             <select
               value={selectedRouteId}
-              onChange={(e) => {
-                setSelectedRouteId(e.target.value);
-                setShowNearMe(false);
-              }}
-              className="flex-1 max-w-xs sm:max-w-sm rounded-xl border border-slate-300 bg-slate-50 py-2 px-3 text-xs font-semibold text-slate-800 focus:border-transit-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-transit-500/20"
+              onChange={(e) => setSelectedRouteId(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 py-2 px-3 text-xs font-semibold focus:border-transit-500 focus:outline-none focus:ring-1 focus:ring-transit-500"
             >
-              <option value="">All City Bus Stops ({allStops.length})</option>
+              <option value="">All Corridors &amp; Bus Fleet ({activeBuses.length} Live Vehicles)</option>
               {routes.map((r) => (
-                <option key={r.id || r._id} value={r.id || r._id}>
-                  Route {r.routeNumber} — {r.source} → {r.destination}
+                <option key={r.id} value={r.id}>
+                  Route {r.routeNumber}: {r.routeName} ({r.source} → {r.destination})
                 </option>
               ))}
             </select>
           </div>
 
-          {/* Right: Nearest Stop Summary & "Near Me" Button */}
+          {/* Right Action Buttons */}
           <div className="flex items-center gap-2">
-            {closestStopToUser && (
-              <button
-                type="button"
-                onClick={handleNearMeClick}
-                className="hidden lg:flex items-center gap-1.5 rounded-xl bg-indigo-50 border border-indigo-200 px-3 py-1.5 text-xs text-indigo-800 hover:bg-indigo-100 transition-colors"
-              >
-                <MapPin className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
-                <span>
-                  Nearest Stand: <strong>{closestStopToUser.stopName || closestStopToUser.name}</strong> (
-                  ~{closestStopToUser.etaMinutes}m ETA)
-                </span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => {
@@ -401,11 +357,12 @@ export const PassengerLiveMapPage = () => {
               className={`rounded-xl px-3 py-2 text-xs font-bold border transition-all flex items-center gap-1.5 ${
                 isMarkingStop
                   ? 'bg-rose-600 text-white border-rose-600 shadow-md'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+                  : 'bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
               }`}
             >
               <MapPin className="h-3.5 w-3.5 text-rose-500" />
-              <span>{isMarkingStop ? 'Cancel Pin' : 'Mark Stop on Map'}</span>
+              <span className="hidden sm:inline">{isMarkingStop ? 'Cancel Pin' : 'Mark Stop on Map'}</span>
+              <span className="sm:hidden">{isMarkingStop ? 'Cancel' : 'Pin Stop'}</span>
             </button>
 
             <Button
@@ -421,18 +378,48 @@ export const PassengerLiveMapPage = () => {
         </div>
       </div>
 
+      {/* Mobile Tab Switcher (< md screens) */}
+      <div className="md:hidden bg-slate-100 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 py-1.5 z-20">
+        <div className="flex rounded-xl bg-slate-200 dark:bg-slate-800 p-1">
+          <button
+            type="button"
+            onClick={() => setMobileTab('map')}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${
+              mobileTab === 'map'
+                ? 'bg-white dark:bg-slate-950 text-transit-600 dark:text-transit-400 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <MapIcon className="h-3.5 w-3.5" />
+            <span>Live Fleet Map</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileTab('stops')}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${
+              mobileTab === 'stops'
+                ? 'bg-white dark:bg-slate-950 text-transit-600 dark:text-transit-400 shadow-sm'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <List className="h-3.5 w-3.5" />
+            <span>Stops &amp; Arrival Times ({stopsWithEta.length})</span>
+          </button>
+        </div>
+      </div>
+
       {/* Floating Banner when Marking a New Bus Stop on the Map */}
       {isMarkingStop && (
         <form
           onSubmit={handleSaveNewStopFromMap}
-          className="bg-rose-50 border-b border-rose-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 z-20"
+          className="bg-rose-50 dark:bg-rose-950/80 border-b border-rose-200 dark:border-rose-900 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 z-20 shadow-md"
         >
-          <div className="flex items-center gap-2 text-xs font-bold text-rose-800">
-            <MapPin className="h-4 w-4 text-rose-600" />
+          <div className="flex items-center gap-2 text-xs font-bold text-rose-800 dark:text-rose-200">
+            <MapPin className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0" />
             <span>
               {draftStop
-                ? `Selected Pin: (${draftStop.latitude}, ${draftStop.longitude})`
-                : 'Click any exact street location on the map below to place a new Bus Stop pin'}
+                ? `Selected Pin: (${draftStop.latitude.toFixed(5)}, ${draftStop.longitude.toFixed(5)})`
+                : 'Tap any street on the map below to place a new Bus Stop pin'}
             </span>
           </div>
           {draftStop && (
@@ -443,14 +430,14 @@ export const PassengerLiveMapPage = () => {
                 value={newStopName}
                 onChange={(e) => setNewStopName(e.target.value)}
                 placeholder="Stop Name (e.g. Seven Hills)"
-                className="rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none"
+                className="rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs focus:outline-none dark:text-white"
               />
               <input
                 type="text"
                 value={newStopCode}
                 onChange={(e) => setNewStopCode(e.target.value)}
                 placeholder="Code"
-                className="w-24 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none"
+                className="w-24 rounded-lg border border-rose-300 dark:border-rose-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs focus:outline-none dark:text-white"
               />
               <button
                 type="submit"
@@ -465,7 +452,7 @@ export const PassengerLiveMapPage = () => {
       )}
 
       {error && (
-        <div className="bg-rose-50 border-b border-rose-200 text-rose-700 px-4 py-2 text-xs flex items-center gap-2 z-20">
+        <div className="bg-rose-50 dark:bg-rose-900/30 border-b border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 px-4 py-2 text-xs flex items-center gap-2 z-20">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -473,18 +460,22 @@ export const PassengerLiveMapPage = () => {
 
       {/* Main Content Split: Side Drawer (Stops + ETAs) & Interactive Map */}
       <div className="flex-1 flex flex-col md:flex-row relative overflow-hidden">
-        {/* Left Drawer: Bus Stops & Live ETAs */}
-        <div className="w-full md:w-80 lg:w-96 bg-white border-r border-slate-200 flex flex-col shrink-0 z-10 order-2 md:order-1 h-64 md:h-full overflow-y-auto">
-          <div className="p-3.5 border-b border-slate-100 bg-slate-50/80 sticky top-0 backdrop-blur z-10 flex items-center justify-between">
+        {/* Left Drawer / Mobile Stops View */}
+        <div
+          className={`w-full md:w-80 lg:w-96 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 z-10 overflow-y-auto ${
+            mobileTab === 'stops' ? 'flex flex-1 h-full' : 'hidden md:flex md:h-full'
+          }`}
+        >
+          <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/80 sticky top-0 backdrop-blur z-10 flex items-center justify-between">
             <div>
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
                 <Navigation className="h-3.5 w-3.5 text-transit-600" />
-                {currentRoute ? `Route ${currentRoute.routeNumber} Stops & ETA` : 'All Bus Stops & ETA'}
+                {currentRoute ? `Route ${currentRoute.routeNumber} Stops` : 'All Transit Stops & ETAs'}
               </h2>
-              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                 {currentRoute
                   ? `${currentRoute.source} → ${currentRoute.destination}`
-                  : 'Click any bus stop to view bus arrival time'}
+                  : 'Tap any stop to see live bus arrival timing'}
               </p>
             </div>
             <Badge variant="info" size="sm">
@@ -492,7 +483,7 @@ export const PassengerLiveMapPage = () => {
             </Badge>
           </div>
 
-          <div className="divide-y divide-slate-100 p-2">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 p-2 space-y-1">
             {stopsWithEta.map((stop, idx) => {
               const seq = stop.sequenceNumber || stop.sequence || idx + 1;
               const isSelected = selectedStop?.id === stop.id;
@@ -501,11 +492,14 @@ export const PassengerLiveMapPage = () => {
               return (
                 <div
                   key={stop.id || idx}
-                  onClick={() => setSelectedStop(stop)}
+                  onClick={() => {
+                    setSelectedStop(stop);
+                    if (window.innerWidth < 768) setMobileTab('map');
+                  }}
                   className={`p-3 rounded-xl cursor-pointer transition-all ${
                     isSelected
-                      ? 'bg-indigo-50 border border-indigo-200 shadow-sm'
-                      : 'hover:bg-slate-50 border border-transparent'
+                      ? 'bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 shadow-sm'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent'
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -518,16 +512,16 @@ export const PassengerLiveMapPage = () => {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-bold text-slate-800 truncate">
+                        <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
                           {stop.stopName || stop.name}
                         </h3>
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 shrink-0">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
                           <Clock className="h-3 w-3" />
                           ~{stop.etaMinutes} min
                         </span>
                       </div>
 
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                         <span className="font-mono text-[10px] text-slate-400">
                           {stop.stopCode || `STP-${seq}`}
                         </span>
@@ -535,7 +529,7 @@ export const PassengerLiveMapPage = () => {
                           <span>&middot; {stop.distanceFromStartKm} km</span>
                         )}
                         {isNearest && (
-                          <span className="rounded bg-blue-100 px-1.5 py-0.2 text-[10px] font-bold text-blue-700">
+                          <span className="rounded bg-blue-100 dark:bg-blue-900/40 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:text-blue-300">
                             Nearest to you
                           </span>
                         )}
@@ -549,7 +543,11 @@ export const PassengerLiveMapPage = () => {
         </div>
 
         {/* Right Area: Interactive Leaflet Map */}
-        <div className="flex-1 relative order-1 md:order-2 h-full">
+        <div
+          className={`flex-1 relative h-full ${
+            mobileTab === 'stops' ? 'hidden md:block' : 'block h-full'
+          }`}
+        >
           <LiveFleetMap
             buses={activeBuses}
             stops={showNearMe && nearestStops.length > 0 ? nearestStops : stopsWithEta}
@@ -567,9 +565,40 @@ export const PassengerLiveMapPage = () => {
             className="h-full w-full"
           />
 
-          {/* "Near Me" Modal/Drawer: Nearest Bus Stand & Nearest Buses Coming in Line */}
+          {/* Mobile Bottom Quick ETA Pill (Visible on mobile map view) */}
+          {closestStopToUser && mobileTab === 'map' && (
+            <div className="md:hidden absolute bottom-3 left-3 right-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-800 rounded-2xl p-3 shadow-2xl flex items-center justify-between z-[400]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-transit-100 dark:bg-transit-900/50 text-transit-700 dark:text-transit-300 shrink-0">
+                  <MapPin className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Nearest Stop</span>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                    {closestStopToUser.stopName || closestStopToUser.name}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 px-2 py-1 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                  <Clock className="h-3 w-3" />
+                  ~{closestStopToUser.etaMinutes}m
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileTab('stops')}
+                  className="rounded-lg bg-transit-600 text-white font-bold px-2.5 py-1 text-xs shadow-xs"
+                >
+                  All Stops
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* "Near Me" Modal/Drawer */}
           {showNearMe && (
-            <div className="absolute bottom-3 left-3 right-3 md:left-auto md:right-4 md:top-4 md:bottom-auto md:w-96 bg-white rounded-2xl shadow-2xl border border-slate-200 z-[500] overflow-hidden flex flex-col max-h-[75vh]">
+            <div className="absolute bottom-3 left-3 right-3 md:left-auto md:right-4 md:top-4 md:bottom-auto md:w-96 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 z-[500] overflow-hidden flex flex-col max-h-[75vh]">
               <div className="p-4 bg-gradient-to-r from-indigo-600 to-transit-600 text-white flex items-center justify-between">
                 <div>
                   <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-100">
@@ -594,23 +623,23 @@ export const PassengerLiveMapPage = () => {
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
                       1. Nearest Bus Stand to You
                     </span>
-                    <div className="rounded-xl bg-indigo-50/80 border border-indigo-200 p-3.5">
+                    <div className="rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 p-3.5">
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <span className="inline-block rounded bg-indigo-600 text-white text-[10px] font-bold px-1.5 py-0.5 mb-1">
                             NEAREST BUS STAND
                           </span>
-                          <h4 className="text-sm font-bold text-slate-900">
+                          <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                             {nearestStops[0].stopName || nearestStops[0].name}
                           </h4>
-                          <p className="text-xs text-slate-600 mt-0.5">
+                          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                             {nearestStops[0].distanceKm < 1
                               ? `${Math.round(nearestStops[0].distanceKm * 1000)} meters away`
                               : `${nearestStops[0].distanceKm.toFixed(2)} km away`}
                           </p>
                         </div>
                         <div className="text-right">
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 text-emerald-800 px-2.5 py-1 text-xs font-extrabold">
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 px-2.5 py-1 text-xs font-extrabold">
                             <Clock className="h-3.5 w-3.5" />
                             ~{nearestStops[0].etaMinutes} min
                           </span>
@@ -630,27 +659,27 @@ export const PassengerLiveMapPage = () => {
                       <div
                         key={bus.busId || idx}
                         onClick={() => setSelectedBusId(bus.busId)}
-                        className="rounded-xl border border-slate-200 hover:border-transit-400 bg-slate-50/70 hover:bg-white p-3 cursor-pointer transition-all flex items-center justify-between"
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 hover:border-transit-400 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 p-3 cursor-pointer transition-all flex items-center justify-between"
                       >
                         <div className="flex items-center gap-3">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-transit-100 text-transit-700 font-bold text-xs">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-transit-100 dark:bg-transit-900/50 text-transit-700 dark:text-transit-300 font-bold text-xs">
                             <Bus className="h-4 w-4" />
                           </div>
                           <div>
                             <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-slate-900">{bus.busNumber}</span>
-                              <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                              <span className="text-xs font-bold text-slate-900 dark:text-white">{bus.busNumber}</span>
+                              <span className="rounded bg-slate-200 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300">
                                 Route {bus.routeNumber}
                               </span>
                             </div>
-                            <p className="text-[11px] text-slate-500 truncate max-w-[160px]">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[160px]">
                               {bus.routeName} &middot; {bus.distanceKm} km away
                             </p>
                           </div>
                         </div>
 
                         <div className="text-right shrink-0">
-                          <div className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-600">
+                          <div className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
                             <Clock className="h-3.5 w-3.5" />
                             <span>{bus.etaMinutes} min</span>
                           </div>
@@ -674,12 +703,12 @@ export const PassengerLiveMapPage = () => {
                         <div
                           key={s.id || idx}
                           onClick={() => setSelectedStop(s)}
-                          className="flex items-center justify-between text-xs px-3 py-2 rounded-lg bg-slate-50 hover:bg-slate-100 cursor-pointer"
+                          className="flex items-center justify-between text-xs px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                         >
-                          <span className="font-medium text-slate-700 truncate">
+                          <span className="font-medium text-slate-700 dark:text-slate-300 truncate">
                             {s.stopName || s.name}
                           </span>
-                          <span className="text-slate-500 shrink-0">
+                          <span className="text-slate-500 dark:text-slate-400 shrink-0">
                             {s.distanceKm.toFixed(1)} km &middot; ~{s.etaMinutes}m
                           </span>
                         </div>
