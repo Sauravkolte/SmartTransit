@@ -5,20 +5,22 @@ import {
   Navigation,
   Gauge,
   Compass,
-  Play,
-  Square,
   MapPin,
   PlusCircle,
   LogOut,
   Clock,
   CheckCircle2,
   X,
+  ArrowUpRight,
+  Crosshair,
 } from 'lucide-react';
 import apiClient from '../../api/client';
 import useAuthStore from '../../store/useAuthStore';
 import useTrackingStore from '../../store/useTrackingStore';
 import LiveFleetMap from '../../components/map/LiveFleetMap';
 import Badge from '../../components/common/Badge';
+
+const HARSUL_T_POINT = { latitude: 19.9126, longitude: 75.3438 };
 
 const haversineKm = (lat1, lon1, lat2, lon2) => {
   const R = 6371;
@@ -52,7 +54,6 @@ export const DriverConsolePage = () => {
   const [selectedBusId, setSelectedBusId] = useState('');
   const [selectedRouteId, setSelectedRouteId] = useState('');
   const [routeStops, setRouteStops] = useState([]);
-  const [isStreaming, setIsStreaming] = useState(false);
 
   // Mark New Bus Stop on Map state
   const [isMarkingStop, setIsMarkingStop] = useState(false);
@@ -62,20 +63,29 @@ export const DriverConsolePage = () => {
   const [savingStop, setSavingStop] = useState(false);
   const [stopSuccessMsg, setStopSuccessMsg] = useState('');
 
-  // Telemetry state (Speed is strictly 0 when stationary!)
+  // Bus strictly starts at Harsul T-Point (19.9126, 75.3438) with 0 km/h speed!
+  // It NEVER moves unless the driver moves it (via GPS, clicking map, or stepping forward).
   const [telemetry, setTelemetry] = useState({
-    latitude: 19.8762,
-    longitude: 75.3433,
+    latitude: HARSUL_T_POINT.latitude,
+    longitude: HARSUL_T_POINT.longitude,
     speed: 0,
     heading: 0,
     stopIndex: 0,
+    lastMovedAt: null,
   });
-  const [statusMessage, setStatusMessage] = useState('Vehicle Stationary (0 km/h) — Ready to start shift');
+  const [statusMessage, setStatusMessage] = useState(
+    'Stationary at Harsul T-Point (0 km/h) — Bus only moves when Driver moves location'
+  );
 
-  const streamIntervalRef = useRef(null);
   const roadPointsRef = useRef([]);
   const roadCursorRef = useRef(0);
+  const pendingDriverTargetRef = useRef(null);
+  const lastCommittedPosRef = useRef({
+    latitude: HARSUL_T_POINT.latitude,
+    longitude: HARSUL_T_POINT.longitude,
+  });
 
+  // Load clean 5 Buses & 5 Routes
   useEffect(() => {
     const loadDriverContext = async () => {
       try {
@@ -84,17 +94,21 @@ export const DriverConsolePage = () => {
           apiClient.get('/routes/active'),
         ]);
         const rawBuses = busesRes.data?.content || busesRes.data?.data || busesRes.data || [];
-        const cleanBuses = rawBuses.filter(
-          (b) => b.busNumber && !b.busNumber.startsWith('B-17') && !b.busNumber.includes('TEST')
-        );
-        const routeList = routesRes.data?.data || routesRes.data || [];
+        const cleanBuses = rawBuses
+          .filter(
+            (b) =>
+              b.busNumber &&
+              !b.busNumber.startsWith('B-') &&
+              !b.busNumber.startsWith('MNT-') &&
+              !b.busNumber.includes('TEST')
+          )
+          .slice(0, 5);
+        const routeList = (routesRes.data?.data || routesRes.data || []).slice(0, 5);
 
-        setBuses(cleanBuses.length > 0 ? cleanBuses : rawBuses);
+        setBuses(cleanBuses.length > 0 ? cleanBuses : rawBuses.slice(0, 5));
         setRoutes(routeList);
 
         if (cleanBuses.length > 0) setSelectedBusId(cleanBuses[0].id);
-        else if (rawBuses.length > 0) setSelectedBusId(rawBuses[0].id);
-
         if (routeList.length > 0) setSelectedRouteId(routeList[0].id);
       } catch (err) {
         console.error('Failed to load driver console context:', err);
@@ -103,6 +117,7 @@ export const DriverConsolePage = () => {
     loadDriverContext();
   }, []);
 
+  // Load route stops (starting at Harsul T-Point)
   useEffect(() => {
     if (!selectedRouteId) return;
     const loadStops = async () => {
@@ -111,13 +126,18 @@ export const DriverConsolePage = () => {
         const stops = res.data?.data?.stops || res.data?.stops || [];
         setRouteStops(stops);
         roadCursorRef.current = 0;
-        if (stops.length > 0 && !isStreaming) {
+        if (stops.length > 0) {
+          const startLat = stops[0].latitude || HARSUL_T_POINT.latitude;
+          const startLng = stops[0].longitude || HARSUL_T_POINT.longitude;
+          lastCommittedPosRef.current = { latitude: startLat, longitude: startLng };
+          pendingDriverTargetRef.current = null;
           setTelemetry({
-            latitude: stops[0].latitude || 19.8762,
-            longitude: stops[0].longitude || 75.3433,
+            latitude: startLat,
+            longitude: startLng,
             speed: 0,
             heading: 0,
             stopIndex: 0,
+            lastMovedAt: null,
           });
         }
       } catch (err) {
@@ -128,6 +148,7 @@ export const DriverConsolePage = () => {
   }, [selectedRouteId]);
 
   const broadcastPing = async (lat, lng, speed, heading) => {
+    if (!selectedBusId) return;
     const activeBus = buses.find((b) => b.id === selectedBusId);
     const activeRoute = routes.find((r) => r.id === selectedRouteId);
 
@@ -146,7 +167,7 @@ export const DriverConsolePage = () => {
 
     updateBusLocation({
       busId: selectedBusId,
-      busNumber: activeBus?.busNumber || 'CSB-101',
+      busNumber: activeBus?.busNumber || 'CSB-101 (Harsul T-Point)',
       registrationNumber: activeBus?.registrationNumber,
       latitude: lat,
       longitude: lng,
@@ -158,103 +179,153 @@ export const DriverConsolePage = () => {
       driverName: user?.name || 'Rajesh Patil',
       recordedAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      stale: false,
+      stale: speed === 0,
     });
   };
 
-  // Build dense interpolated street path if OSRM points aren't loaded yet
-  const getDensePath = () => {
-    if (roadPointsRef.current && roadPointsRef.current.length > 2) {
-      return roadPointsRef.current;
+  // Watch real device GPS movement AND run the 4-second (3-5s) location sync loop!
+  // If the driver has NOT moved during the 4-second interval, speed automatically drops to 0 km/h!
+  useEffect(() => {
+    let watchId = null;
+    if ('geolocation' in navigator) {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const { latitude, longitude, speed: gpsSpeed } = pos.coords;
+          const distKm = haversineKm(
+            lastCommittedPosRef.current.latitude,
+            lastCommittedPosRef.current.longitude,
+            latitude,
+            longitude
+          );
+          // Only queue real GPS move if device physically moved > 15 meters (prevents indoor GPS jitter)
+          if (distKm > 0.015 && gpsSpeed && gpsSpeed > 0.5) {
+            pendingDriverTargetRef.current = { latitude, longitude };
+          }
+        },
+        null,
+        { enableHighAccuracy: true, maximumAge: 3000 }
+      );
     }
-    if (routeStops.length > 1) {
-      const pts = [];
-      for (let i = 0; i < routeStops.length - 1; i++) {
-        const a = routeStops[i];
-        const b = routeStops[i + 1];
-        for (let s = 0; s < 12; s++) {
-          const t = s / 12;
-          pts.push([
-            a.latitude + (b.latitude - a.latitude) * t,
-            a.longitude + (b.longitude - a.longitude) * t,
-          ]);
+
+    // 4-Second (3 to 5s) Driver Location Sync Interval
+    const syncTimer = setInterval(() => {
+      const target = pendingDriverTargetRef.current;
+      const prev = lastCommittedPosRef.current;
+
+      if (target) {
+        const distKm = haversineKm(prev.latitude, prev.longitude, target.latitude, target.longitude);
+        if (distKm > 0.002) {
+          const heading = Math.round(computeBearing(prev.latitude, prev.longitude, target.latitude, target.longitude));
+          // Calculate speed over the 4-second interval (clamped to realistic city bus speed 18-42 km/h)
+          const computedSpeed = Math.min(42, Math.max(18, Math.round((distKm / (4 / 3600)) * 0.25)));
+
+          lastCommittedPosRef.current = { latitude: target.latitude, longitude: target.longitude };
+          pendingDriverTargetRef.current = null;
+
+          // Find closest stop on route
+          let closestIdx = 0;
+          let minD = Infinity;
+          routeStops.forEach((s, idx) => {
+            const d = haversineKm(target.latitude, target.longitude, s.latitude, s.longitude);
+            if (d < minD) {
+              minD = d;
+              closestIdx = idx;
+            }
+          });
+
+          setTelemetry({
+            latitude: target.latitude,
+            longitude: target.longitude,
+            speed: computedSpeed,
+            heading,
+            stopIndex: closestIdx,
+            lastMovedAt: new Date().toLocaleTimeString(),
+          });
+          setStatusMessage(
+            `Driver Location Updated (4s cycle) — Moving at ${computedSpeed} km/h`
+          );
+          broadcastPing(target.latitude, target.longitude, computedSpeed, heading);
+          return;
         }
       }
-      const last = routeStops[routeStops.length - 1];
-      pts.push([last.latitude, last.longitude]);
-      return pts;
-    }
-    return [[19.8762, 75.3433]];
-  };
 
-  const handleStartStreaming = () => {
-    if (!selectedBusId) return;
-    setIsStreaming(true);
-    setStatusMessage('Driving on Route — Live Street GPS Active');
-
-    streamIntervalRef.current = setInterval(() => {
-      const path = getDensePath();
-      if (path.length < 2) return;
-
-      const currIdx = roadCursorRef.current % path.length;
-      const nextIdx = (roadCursorRef.current + 1) % path.length;
-      roadCursorRef.current = nextIdx;
-
-      const [prevLat, prevLng] = path[currIdx];
-      const [nextLat, nextLng] = path[nextIdx];
-
-      const distKm = haversineKm(prevLat, prevLng, nextLat, nextLng);
-      const hasMoved = distKm > 0.0001;
-      const heading = hasMoved ? Math.round(computeBearing(prevLat, prevLng, nextLat, nextLng)) : 0;
-      const speed = hasMoved ? Math.min(45, Math.max(26, Math.round(distKm * 1800))) : 0;
-
-      // Find nearest upcoming stop index
-      let closestStopIdx = 0;
-      let minStopDist = Infinity;
-      routeStops.forEach((st, idx) => {
-        const d = haversineKm(nextLat, nextLng, st.latitude, st.longitude);
-        if (d < minStopDist) {
-          minStopDist = d;
-          closestStopIdx = idx;
+      // No movement in this 4-second window -> Strictly 0 km/h (Stationary)!
+      setTelemetry((curr) => {
+        if (curr.speed !== 0) {
+          broadcastPing(curr.latitude, curr.longitude, 0, 0);
+          setStatusMessage('Driver Stationary (0 km/h) — Waiting for driver movement');
+          return { ...curr, speed: 0, heading: 0 };
         }
+        return curr;
       });
+    }, 4000);
 
-      setTelemetry({
-        latitude: nextLat,
-        longitude: nextLng,
-        speed,
-        heading,
-        stopIndex: closestStopIdx,
-      });
-
-      broadcastPing(nextLat, nextLng, speed, heading);
-    }, 1000);
-  };
-
-  const handleStopStreaming = async () => {
-    if (streamIntervalRef.current) {
-      clearInterval(streamIntervalRef.current);
-      streamIntervalRef.current = null;
-    }
-    setIsStreaming(false);
-    setStatusMessage('Trip Paused — Vehicle Stationary (0 km/h)');
-    setTelemetry((prev) => ({ ...prev, speed: 0, heading: 0 }));
-    await broadcastPing(telemetry.latitude, telemetry.longitude, 0, 0);
-  };
-
-  useEffect(() => {
     return () => {
-      if (streamIntervalRef.current) clearInterval(streamIntervalRef.current);
+      if (watchId) navigator.geolocation.clearWatch(watchId);
+      clearInterval(syncTimer);
     };
-  }, []);
+  }, [selectedBusId, selectedRouteId, routeStops]);
 
-  // Handle clicking on map to mark a new bus stop
+  // Manual Driver Move Action: Step Bus Forward Along Route (triggers movement for the 4s window)
+  const handleStepDriverLocationForward = () => {
+    const pts =
+      roadPointsRef.current && roadPointsRef.current.length > 1
+        ? roadPointsRef.current
+        : routeStops.map((s) => [s.latitude, s.longitude]);
+    if (pts.length < 2) return;
+
+    const nextCursor = (roadCursorRef.current + 4) % pts.length;
+    roadCursorRef.current = nextCursor;
+    const [nextLat, nextLng] = pts[nextCursor];
+
+    const prev = lastCommittedPosRef.current;
+    const heading = Math.round(computeBearing(prev.latitude, prev.longitude, nextLat, nextLng));
+    const speed = 32;
+
+    lastCommittedPosRef.current = { latitude: nextLat, longitude: nextLng };
+    pendingDriverTargetRef.current = null;
+
+    setTelemetry({
+      latitude: nextLat,
+      longitude: nextLng,
+      speed,
+      heading,
+      stopIndex: Math.min(routeStops.length - 1, Math.floor((nextCursor / pts.length) * routeStops.length)),
+      lastMovedAt: new Date().toLocaleTimeString(),
+    });
+    setStatusMessage(`Driver Moved Bus to (${nextLat.toFixed(4)}, ${nextLng.toFixed(4)}) — ${speed} km/h`);
+    broadcastPing(nextLat, nextLng, speed, heading);
+  };
+
+  // Handle Map Click: Either Mark New Bus Stop OR Move Driver Bus to that exact point!
   const handleMapClick = ({ latitude, longitude }) => {
-    if (!isMarkingStop) return;
-    setDraftStop({ latitude, longitude });
-    if (!newStopCode) {
-      setNewStopCode(`STP-${Math.floor(100 + Math.random() * 900)}`);
+    if (isMarkingStop) {
+      setDraftStop({ latitude, longitude });
+      if (!newStopCode) {
+        setNewStopCode(`STP-${Math.floor(100 + Math.random() * 900)}`);
+      }
+      return;
     }
+
+    // Driver clicked on the map to move their bus location!
+    const prev = lastCommittedPosRef.current;
+    const distKm = haversineKm(prev.latitude, prev.longitude, latitude, longitude);
+    const heading = distKm > 0.001 ? Math.round(computeBearing(prev.latitude, prev.longitude, latitude, longitude)) : 0;
+    const speed = distKm > 0.001 ? 30 : 0;
+
+    lastCommittedPosRef.current = { latitude, longitude };
+    pendingDriverTargetRef.current = null;
+
+    setTelemetry((curr) => ({
+      ...curr,
+      latitude,
+      longitude,
+      speed,
+      heading,
+      lastMovedAt: new Date().toLocaleTimeString(),
+    }));
+    setStatusMessage(`Driver Moved Bus to (${latitude.toFixed(4)}, ${longitude.toFixed(4)}) — Auto-zeros in 4s if stopped`);
+    broadcastPing(latitude, longitude, speed, heading);
   };
 
   const handleSaveMarkedStop = async (e) => {
@@ -294,13 +365,14 @@ export const DriverConsolePage = () => {
   };
 
   const handleLogout = async () => {
-    await handleStopStreaming();
+    await broadcastPing(telemetry.latitude, telemetry.longitude, 0, 0);
     await logout();
     navigate('/login');
   };
 
   const activeBus = buses.find((b) => b.id === selectedBusId);
   const nextStop = routeStops[telemetry.stopIndex] || routeStops[0];
+  const isMovingNow = telemetry.speed > 0;
 
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col">
@@ -316,7 +388,7 @@ export const DriverConsolePage = () => {
                 Smart<span className="text-amber-400">Transit</span>
               </span>
               <span className="rounded-md bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                Driver Cockpit
+                Driver Cockpit (4s GPS Sync)
               </span>
             </div>
             <p className="text-[11px] text-slate-400 hidden sm:block">{statusMessage}</p>
@@ -374,7 +446,6 @@ export const DriverConsolePage = () => {
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 sm:p-6 max-w-7xl w-full mx-auto">
         {/* Left Control Column */}
         <div className="lg:col-span-5 flex flex-col gap-4">
-          {/* Interactive Map Stop Marker Card (when active) */}
           {isMarkingStop && (
             <form
               onSubmit={handleSaveMarkedStop}
@@ -397,10 +468,6 @@ export const DriverConsolePage = () => {
                 </button>
               </div>
 
-              <p className="text-[11px] text-slate-300">
-                Click any exact point on the map on the right to drop a pin and capture its GPS coordinates.
-              </p>
-
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-lg bg-slate-900/90 p-2 border border-slate-700">
                   <span className="text-[10px] text-slate-400 block">Latitude</span>
@@ -422,14 +489,14 @@ export const DriverConsolePage = () => {
                   required
                   value={newStopName}
                   onChange={(e) => setNewStopName(e.target.value)}
-                  placeholder="Stop Name (e.g. Seven Hills)"
+                  placeholder="Stop Name (e.g. Harsul T-Point)"
                   className="rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-rose-400 focus:outline-none"
                 />
                 <input
                   type="text"
                   value={newStopCode}
                   onChange={(e) => setNewStopCode(e.target.value)}
-                  placeholder="Code (e.g. SHC-01)"
+                  placeholder="Code (e.g. HRSUL)"
                   className="rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-rose-400 focus:outline-none"
                 />
               </div>
@@ -444,24 +511,23 @@ export const DriverConsolePage = () => {
             </form>
           )}
 
-          {/* Assignment Card */}
+          {/* Assignment & Manual Driver Movement Card */}
           <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-5 shadow-lg space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
                 <Bus className="h-4 w-4 text-amber-400" />
-                Shift Vehicle &amp; Route Assignment
+                Shift Vehicle &amp; Route (5 Active)
               </h2>
-              <Badge variant={isStreaming ? 'success' : 'warning'} size="sm" dot>
-                {isStreaming ? 'MOVING ON ROAD' : 'STATIONARY (0 KM/H)'}
+              <Badge variant={isMovingNow ? 'success' : 'warning'} size="sm" dot>
+                {isMovingNow ? `MOVING (${telemetry.speed} KM/H)` : 'STATIONARY (0 KM/H)'}
               </Badge>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-400 mb-1">Assigned Bus</label>
+                <label className="block text-[11px] font-semibold text-slate-400 mb-1">Assigned Bus (5 Buses)</label>
                 <select
                   value={selectedBusId}
-                  disabled={isStreaming}
                   onChange={(e) => setSelectedBusId(e.target.value)}
                   className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-amber-500"
                 >
@@ -474,10 +540,9 @@ export const DriverConsolePage = () => {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-400 mb-1">Assigned Route</label>
+                <label className="block text-[11px] font-semibold text-slate-400 mb-1">Assigned Route (5 Routes)</label>
                 <select
                   value={selectedRouteId}
-                  disabled={isStreaming}
                   onChange={(e) => setSelectedRouteId(e.target.value)}
                   className="w-full rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-amber-500"
                 >
@@ -490,31 +555,23 @@ export const DriverConsolePage = () => {
               </div>
             </div>
 
-            {/* Start / Stop Trip Action */}
-            <div className="pt-2">
-              {!isStreaming ? (
-                <button
-                  type="button"
-                  onClick={handleStartStreaming}
-                  className="w-full flex items-center justify-center gap-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-3.5 px-4 text-sm shadow-lg shadow-emerald-500/20 transition-all active:scale-[0.99]"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                  <span>Start Driving &amp; Move Bus Along Route</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleStopStreaming}
-                  className="w-full flex items-center justify-center gap-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold py-3.5 px-4 text-sm shadow-lg shadow-rose-500/20 transition-all active:scale-[0.99]"
-                >
-                  <Square className="h-4 w-4 fill-current" />
-                  <span>Stop Driving (Set Stationary 0 km/h)</span>
-                </button>
-              )}
+            {/* Driver Controlled Movement Buttons */}
+            <div className="pt-2 space-y-2">
+              <button
+                type="button"
+                onClick={handleStepDriverLocationForward}
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold py-3 px-4 text-xs shadow-lg shadow-emerald-500/20 transition-all active:scale-[0.99]"
+              >
+                <ArrowUpRight className="h-4 w-4" />
+                <span>Move Driver Location Along Route (4s GPS Update)</span>
+              </button>
+              <p className="text-[11px] text-slate-400 text-center">
+                Tip: You can also <strong>click any street spot on the map</strong> to move the bus there. If you do not move for 4 seconds, speed automatically resets to <strong>0 km/h</strong>.
+              </p>
             </div>
           </div>
 
-          {/* Live Telemetry Gauges — Only shows speed > 0 when bus coordinates are actively moving */}
+          {/* Live Telemetry Gauges — Strictly 0 km/h unless driver moved in the last 4 seconds */}
           <div className="grid grid-cols-2 gap-4">
             <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between text-slate-400 text-xs">
@@ -522,15 +579,13 @@ export const DriverConsolePage = () => {
                 <Gauge className="h-4 w-4 text-sky-400" />
               </div>
               <div className="mt-3 flex items-baseline gap-1.5">
-                <span className="text-3xl font-extrabold text-white">
-                  {isStreaming ? telemetry.speed : 0}
-                </span>
+                <span className="text-3xl font-extrabold text-white">{telemetry.speed}</span>
                 <span className="text-xs font-semibold text-slate-400">km/h</span>
               </div>
               <span className="mt-2 text-[11px] text-slate-400">
-                {isStreaming && telemetry.speed > 0
-                  ? `Moving (${telemetry.latitude.toFixed(4)}, ${telemetry.longitude.toFixed(4)})`
-                  : 'Stationary (Not Moving)'}
+                {isMovingNow
+                  ? `Moved at ${telemetry.lastMovedAt}`
+                  : 'Stationary (0 km/h — No Driver Movement)'}
               </span>
             </div>
 
@@ -541,14 +596,16 @@ export const DriverConsolePage = () => {
               </div>
               <div className="mt-3 flex items-baseline gap-1.5">
                 <span className="text-3xl font-extrabold text-white">
-                  {isStreaming ? `${telemetry.heading}°` : '—'}
+                  {isMovingNow ? `${telemetry.heading}°` : '0°'}
                 </span>
                 <span className="text-xs font-semibold text-slate-400">
-                  {isStreaming ? 'bearing' : 'parked'}
+                  {isMovingNow ? 'bearing' : 'stationary'}
                 </span>
               </div>
               <span className="mt-2 text-[11px] text-slate-400">
-                {isStreaming ? 'Following Street Corridor' : 'Start trip to calculate heading'}
+                {isMovingNow
+                  ? `Pos: ${telemetry.latitude.toFixed(4)}, ${telemetry.longitude.toFixed(4)}`
+                  : 'At Harsul T-Point / Current Stop'}
               </span>
             </div>
           </div>
@@ -562,16 +619,16 @@ export const DriverConsolePage = () => {
                 </div>
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">
-                    Current / Next Stop on Route
+                    Current / Nearest Stop on Corridor
                   </span>
                   <h3 className="text-sm font-bold text-white">{nextStop.stopName || nextStop.name}</h3>
-                  <p className="text-xs text-slate-400">{nextStop.stopCode || 'Corridor Station'}</p>
+                  <p className="text-xs text-slate-400">{nextStop.stopCode || 'HRSUL'}</p>
                 </div>
               </div>
               <div className="text-right">
                 <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-300 border border-emerald-500/30">
                   <Clock className="h-3.5 w-3.5" />
-                  {isStreaming ? '~2 mins' : 'Stationary'}
+                  {isMovingNow ? '~3 mins' : '0 km/h'}
                 </span>
               </div>
             </div>
@@ -584,25 +641,25 @@ export const DriverConsolePage = () => {
             buses={[
               {
                 busId: selectedBusId || 'driver-bus',
-                busNumber: activeBus?.busNumber || 'CSB-101',
+                busNumber: activeBus?.busNumber || 'CSB-101 (Harsul T-Point)',
                 latitude: telemetry.latitude,
                 longitude: telemetry.longitude,
-                speed: isStreaming ? telemetry.speed : 0,
-                heading: isStreaming ? telemetry.heading : 0,
-                driverName: user?.name || 'Driver',
-                updatedAt: isStreaming ? new Date().toISOString() : null,
-                recordedAt: isStreaming ? new Date().toISOString() : null,
-                stale: !isStreaming,
+                speed: telemetry.speed,
+                heading: telemetry.heading,
+                driverName: user?.name || 'Rajesh Patil',
+                updatedAt: new Date().toISOString(),
+                recordedAt: new Date().toISOString(),
+                stale: false,
               },
             ]}
             stops={routeStops}
             selectedBusId={selectedBusId || 'driver-bus'}
-            followSelectedBus={isStreaming}
+            followSelectedBus={true}
             showRoutePath={true}
             onRoadGeometryLoaded={(pts) => {
               roadPointsRef.current = pts;
             }}
-            onMapClick={isMarkingStop ? handleMapClick : null}
+            onMapClick={handleMapClick}
             draftStopLocation={draftStop}
             center={[telemetry.latitude, telemetry.longitude]}
             zoom={14}

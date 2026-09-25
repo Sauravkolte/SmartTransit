@@ -115,15 +115,27 @@ export const PassengerLiveMapPage = () => {
           apiClient.get('/tracking/fleet').catch(() => apiClient.get('/buses/active')),
         ]);
 
-        const routeList = routesRes.data?.data || routesRes.data || [];
-        const stopList = stopsRes.data?.data || stopsRes.data || [];
-        const fleetList = fleetRes.data?.data || fleetRes.data?.content || fleetRes.data || [];
+        const routeList = (routesRes.data?.data || routesRes.data || [])
+          .filter((r) => r.routeNumber && !r.routeNumber.startsWith('R-'))
+          .slice(0, 5);
+        const stopList = (stopsRes.data?.data || stopsRes.data || [])
+          .filter((s) => !s.stopCode?.startsWith('S1-') && !s.stopCode?.startsWith('S2-') && !s.stopCode?.startsWith('S3-'))
+          .slice(0, 5);
+        const rawFleet = fleetRes.data?.data || fleetRes.data?.content || fleetRes.data || [];
+        const fleetList = (Array.isArray(rawFleet) ? rawFleet : [])
+          .filter((b) => !b.busNumber?.startsWith('MNT-') && !b.busNumber?.startsWith('B-'))
+          .slice(0, 5);
 
         setRoutes(routeList);
         setAllStops(stopList);
 
-        if (Array.isArray(fleetList)) {
+        if (fleetList.length > 0) {
           updateBatchBusLocations(fleetList);
+        } else {
+          // Fallback to /buses/active so the 5 stationary buses (including Harsul T-Point bus) appear on map at 0 km/h
+          const busesRes = await apiClient.get('/buses/active').catch(() => ({ data: [] }));
+          const activeList = (busesRes.data?.content || busesRes.data || []).slice(0, 5);
+          updateBatchBusLocations(activeList);
         }
 
         if (routeList.length > 0) {

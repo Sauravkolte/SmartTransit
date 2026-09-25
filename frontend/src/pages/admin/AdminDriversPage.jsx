@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Plus, Search, Edit2, AlertCircle, ShieldAlert, Bus } from 'lucide-react';
+import { Users, Plus, Search, Edit2, AlertCircle, ShieldAlert, Bus, Eye, EyeOff, Trash2 } from 'lucide-react';
 import apiClient from '../../api/client';
 import Card from '../../components/common/Card';
 import Badge from '../../components/common/Badge';
@@ -23,6 +23,7 @@ export const AdminDriversPage = () => {
   const [selectedDriver, setSelectedDriver] = useState(null);
   const [formError, setFormError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -339,13 +340,23 @@ export const AdminDriversPage = () => {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">App Login Password</label>
-              <input
-                type="password"
-                required
-                value={formData.password}
-                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={formData.password}
+                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                  className="w-full rounded-xl border border-slate-300 py-2 pl-3 pr-10 text-xs focus:border-transit-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 focus:outline-none"
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
           </div>
 

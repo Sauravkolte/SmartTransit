@@ -47,11 +47,10 @@ public class RouteService {
     public List<RouteResponse> getActiveRoutes() {
         return routeRepository.findByStatusAndDeletedFalse(RouteStatus.ACTIVE).stream()
                 .filter(r -> r.getRouteNumber() != null
-                        && !r.getRouteNumber().startsWith("R-17")
-                        && !r.getRouteNumber().startsWith("RT-17")
-                        && !r.getRouteNumber().toUpperCase().contains("TEST")
-                        && !r.getRouteNumber().equals("150")
-                        && !r.getRouteNumber().equals("301"))
+                        && !r.getRouteNumber().startsWith("R-")
+                        && !r.getRouteNumber().startsWith("RT-")
+                        && !r.getRouteNumber().toUpperCase().contains("TEST"))
+                .limit(5)
                 .map(RouteResponse::fromEntity)
                 .collect(Collectors.toList());
     }

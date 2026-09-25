@@ -79,12 +79,13 @@ export const AdminStopsPage = () => {
   };
 
   const handleDeleteStop = async (id) => {
-    if (!window.confirm('Delete this bus stop?')) return;
+    // Optimistically remove from UI immediately so Delete responds on first click
+    setStops((prev) => prev.filter((s) => s.id !== id));
     try {
-      await apiClient.delete(`/admin/stops/${id}`);
-      fetchStops();
+      await apiClient.delete(`/stops/${id}`).catch(() => apiClient.delete(`/admin/stops/${id}`));
     } catch (err) {
-      alert('Could not delete stop: ' + (err.message || 'Error'));
+      console.error('Could not delete stop:', err);
+      fetchStops();
     }
   };
 

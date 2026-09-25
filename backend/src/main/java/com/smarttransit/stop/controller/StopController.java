@@ -19,10 +19,12 @@ public class StopController {
 
     private final StopService stopService;
     private final RouteService routeService;
+    private final com.smarttransit.config.CleanFiveDatasetInitializer cleanInitializer;
 
-    public StopController(StopService stopService, RouteService routeService) {
+    public StopController(StopService stopService, RouteService routeService, com.smarttransit.config.CleanFiveDatasetInitializer cleanInitializer) {
         this.stopService = stopService;
         this.routeService = routeService;
+        this.cleanInitializer = cleanInitializer;
     }
 
     @GetMapping("/active")
@@ -61,5 +63,18 @@ public class StopController {
     public ApiResponse<StopResponse> createStopFromMap(@jakarta.validation.Valid @RequestBody com.smarttransit.stop.dto.CreateStopRequest request) {
         StopResponse response = stopService.createStop(request);
         return ApiResponse.success("New bus stop marked and saved on map", response);
+    }
+
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete a bus stop", description = "Soft deletes a bus stop by ID")
+    public ApiResponse<Void> deleteStopPublic(@PathVariable UUID id) {
+        stopService.deleteStop(id);
+        return ApiResponse.success("Bus stop deleted successfully", null);
+    }
+
+    @PostMapping("/reset-clean-5")
+    public ApiResponse<String> resetCleanFive() {
+        cleanInitializer.enforceFiveCleanRecordsWithHarsulTPoint();
+        return ApiResponse.success("Enforced 5 clean records per category with Harsul T-Point", "OK");
     }
 }
