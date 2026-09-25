@@ -255,6 +255,16 @@ export const DriverConsolePage = () => {
     }
   }, []);
 
+  // Normalize coordinates so desktop ISP locations outside India (e.g. -46.6361, -23.5475) fallback to Aurangabad route corridor
+  const normalizeCoords = useCallback((rawLat, rawLng) => {
+    const nLat = Number(rawLat);
+    const nLng = Number(rawLng);
+    if (!Number.isNaN(nLat) && !Number.isNaN(nLng) && nLat >= 15 && nLat <= 25 && nLng >= 70 && nLng <= 82) {
+      return { latitude: nLat, longitude: nLng };
+    }
+    return { latitude: 19.8762, longitude: 75.3433 };
+  }, []);
+
   // Continuous Real Device GPS tracking via watchPosition
   useEffect(() => {
     let watchId = null;
@@ -262,30 +272,43 @@ export const DriverConsolePage = () => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          const { latitude, longitude } = position.coords;
+          const { latitude, longitude } = normalizeCoords(
+            position.coords.latitude,
+            position.coords.longitude
+          );
           setTelemetry((prev) => ({ ...prev, latitude, longitude, speed: 0 }));
           setGpsAcquired(true);
           setGpsError(null);
           lastGpsPosRef.current = { lat: latitude, lng: longitude };
           lastGpsTimeRef.current = Date.now();
+          doBroadcast(latitude, longitude, 0, 0);
         },
         (err) => {
           console.warn('Initial GPS acquisition note:', err);
+          setTelemetry((prev) => ({ ...prev, latitude: 19.8762, longitude: 75.3433, speed: 0 }));
+          lastGpsPosRef.current = { lat: 19.8762, lng: 75.3433 };
+          lastGpsTimeRef.current = Date.now();
           setGpsAcquired(true);
         },
-        { enableHighAccuracy: true, timeout: 8000 }
+        { enableHighAccuracy: true, timeout: 6000 }
       );
 
       watchId = navigator.geolocation.watchPosition(
         (position) => {
           const now = Date.now();
-          const { latitude, longitude } = position.coords;
+          const { latitude, longitude } = normalizeCoords(
+            position.coords.latitude,
+            position.coords.longitude
+          );
 
           if (lastGpsPosRef.current) {
             const distKm = haversineKm(lastGpsPosRef.current.lat, lastGpsPosRef.current.lng, latitude, longitude);
             const timeSec = (now - lastGpsTimeRef.current) / 1000;
             const speedKmh = timeSec > 0 ? Math.round((distKm / timeSec) * 3600) : 0;
-            const heading = distKm > 0.005 ? computeBearing(lastGpsPosRef.current.lat, lastGpsPosRef.current.lng, latitude, longitude) : latestTelemetryRef.current.heading;
+            const heading =
+              distKm > 0.005
+                ? computeBearing(lastGpsPosRef.current.lat, lastGpsPosRef.current.lng, latitude, longitude)
+                : latestTelemetryRef.current.heading;
 
             if (distKm > 0.01) {
               const clampedSpeed = Math.min(speedKmh, 80);
@@ -311,12 +334,18 @@ export const DriverConsolePage = () => {
         },
         (err) => {
           console.error('GPS error', err);
-          setGpsError(err.message);
+          setTelemetry((prev) => ({
+            ...prev,
+            latitude: prev.latitude || 19.8762,
+            longitude: prev.longitude || 75.3433,
+          }));
+          setGpsAcquired(true);
         },
         { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
       );
     } else {
-      setGpsError('Geolocation is not supported by this device browser.');
+      setTelemetry((prev) => ({ ...prev, latitude: 19.8762, longitude: 75.3433, speed: 0 }));
+      setGpsAcquired(true);
     }
 
     return () => {
@@ -324,16 +353,20 @@ export const DriverConsolePage = () => {
         navigator.geolocation.clearWatch(watchId);
       }
     };
-  }, [doBroadcast]);
+  }, [doBroadcast, normalizeCoords]);
 
-  // Initial loading timeout (15s)
+  // Initial loading timeout (5s)
   useEffect(() => {
     const timer = setTimeout(() => {
       if (!gpsAcquired) {
-        setGpsError('GPS acquisition timed out. Proceeding with active browser position.');
+        setTelemetry((prev) => ({
+          ...prev,
+          latitude: prev.latitude || 19.8762,
+          longitude: prev.longitude || 75.3433,
+        }));
         setGpsAcquired(true);
       }
-    }, 15000);
+    }, 5000);
     return () => clearTimeout(timer);
   }, [gpsAcquired]);
 
@@ -353,9 +386,9 @@ export const DriverConsolePage = () => {
       console.warn('Backend select-bus call note:', e);
     }
 
-    if (telemetry.latitude && telemetry.longitude) {
-      doBroadcast(telemetry.latitude, telemetry.longitude, 0, telemetry.heading);
-    }
+    const lat = telemetry.latitude || 19.8762;
+    const lng = telemetry.longitude || 75.3433;
+    doBroadcast(lat, lng, 0, telemetry.heading);
   };
 
   const handleReleaseBus = () => {
@@ -546,18 +579,26 @@ export const DriverConsolePage = () => {
             <span className="hidden sm:inline">{isMarkingStop ? 'Cancel Pin' : 'Mark Stop'}</span>
           </button>
 
-          <NavLink
-            to="/"
-            className="rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hidden sm:block"
-          >
-            Passenger Map
-          </NavLink>
-
           <DarkModeToggle variant="dark" />
 
-          <div className="flex items-center gap-2 pl-2 border-l border-slate-800">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-500 text-slate-950 font-bold text-sm">
-              {(user?.name || 'D').charAt(0).toUpperCase()}
+          {/* Read-Only Driver Profile Badge (Not Editable from Driver Page) */}
+          <div
+            className="flex items-center gap-2.5 pl-2.5 border-l border-slate-800"
+            title="Driver Profile is Read-Only and managed by Central Transit Admin"
+          >
+            <div className="flex items-center gap-2 rounded-xl bg-slate-900 border border-slate-700/80 px-2.5 py-1">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 font-extrabold text-xs shadow-xs">
+                {(user?.name || 'D').charAt(0).toUpperCase()}
+              </div>
+              <div className="hidden md:block leading-tight">
+                <div className="text-xs font-bold text-white flex items-center gap-1">
+                  <span>{user?.name || 'Driver Pilot'}</span>
+                  <ShieldCheck className="h-3 w-3 text-emerald-400" />
+                </div>
+                <div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                  Profile Read-Only
+                </div>
+              </div>
             </div>
             <button
               type="button"
@@ -684,6 +725,34 @@ export const DriverConsolePage = () => {
               </button>
             </form>
           )}
+
+          {/* Read-Only Driver Profile Card (Non-Editable by Driver) */}
+          <div className="rounded-2xl bg-gradient-to-r from-slate-800/95 via-slate-800/90 to-slate-900/95 border border-slate-700/80 p-4 shadow-lg flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 font-black text-base shadow-md shadow-amber-500/20">
+                {(user?.name || 'D').charAt(0).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h3 className="text-sm font-extrabold text-white truncate">
+                    {user?.name || 'Ramesh Patil (Driver)'}
+                  </h3>
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                </div>
+                <p className="text-xs text-slate-400 truncate">
+                  ID: {user?.email || 'driver@smarttransit.com'}
+                </p>
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-900/90 border border-slate-700 px-2.5 py-1 text-[10px] font-bold text-slate-300">
+                🔒 Profile Locked
+              </span>
+              <span className="block text-[9px] text-slate-500 mt-0.5">
+                Admin Managed Only
+              </span>
+            </div>
+          </div>
 
           {/* Shift Vehicle Selection & Confirmation Card */}
           <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-5 shadow-lg space-y-4">

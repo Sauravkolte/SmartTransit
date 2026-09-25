@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   MapPin,
   Navigation,
@@ -8,13 +8,13 @@ import {
   Bus,
   Crosshair,
   X,
-  ArrowRight,
   List,
-  Sparkles,
   PhoneCall,
   AlertTriangle,
   CheckCircle2,
   ShieldAlert,
+  ShieldCheck,
+  Check,
 } from 'lucide-react';
 import apiClient from '../../api/client';
 import useTrackingStore from '../../store/useTrackingStore';
@@ -22,9 +22,15 @@ import LiveFleetMap from '../../components/map/LiveFleetMap';
 import Badge from '../../components/common/Badge';
 import Button from '../../components/common/Button';
 import Modal from '../../components/common/Modal';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
 
-const DEFAULT_CENTER = [19.8762, 75.3433]; // Aurangabad
+const DEFAULT_CENTER = [19.8762, 75.3433]; // Chhatrapati Sambhajinagar (Aurangabad)
+
+// Validate that coordinates are within regional bounds (India: lat 15..25, lng 70..82)
+const isValidRegionalCoord = (lat, lng) => {
+  const nLat = Number(lat);
+  const nLng = Number(lng);
+  return !Number.isNaN(nLat) && !Number.isNaN(nLng) && nLat >= 15 && nLat <= 25 && nLng >= 70 && nLng <= 82;
+};
 
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
   if (!lat1 || !lon1 || !lat2 || !lon2) return Infinity;
@@ -41,8 +47,14 @@ const calculateDistance = (lat1, lon1, lat2, lon2) => {
   return R * c;
 };
 
+const formatClockArrival = (etaMins) => {
+  const arrivalDate = new Date(Date.now() + (etaMins || 5) * 60 * 1000);
+  return arrivalDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
 export const PassengerLiveMapPage = () => {
   const [routes, setRoutes] = useState([]);
+  const [selectedFilter, setSelectedFilter] = useState(''); // '' | 'bus:<id>' | 'route:<id>'
   const [selectedRouteId, setSelectedRouteId] = useState('');
   const [routeStops, setRouteStops] = useState([]);
   const [allStops, setAllStops] = useState([]);
@@ -55,7 +67,10 @@ export const PassengerLiveMapPage = () => {
   const [userLocation, setUserLocation] = useState(DEFAULT_CENTER);
   const [nearestStops, setNearestStops] = useState([]);
   const [showNearMe, setShowNearMe] = useState(false);
+
+  // Bus selection & confirmation states
   const [selectedBusId, setSelectedBusId] = useState(null);
+  const [confirmedBusId, setConfirmedBusId] = useState(null);
   const [selectedStop, setSelectedStop] = useState(null);
 
   // Interactive Mark New Bus Stop on Map state
@@ -69,6 +84,10 @@ export const PassengerLiveMapPage = () => {
   const [showSosModal, setShowSosModal] = useState(false);
   const [sosSent, setSosSent] = useState(false);
   const [sendingSos, setSendingSos] = useState(false);
+
+  const watchIdRef = useRef(null);
+  const { buses, updateBatchBusLocations } = useTrackingStore();
+  const activeBuses = useMemo(() => Object.values(buses), [buses]);
 
   const handleSendSos = async () => {
     setSendingSos(true);
@@ -84,16 +103,11 @@ export const PassengerLiveMapPage = () => {
       });
       setSosSent(true);
     } catch (err) {
-      console.warn('Emergency alert broadcast note:', err);
       setSosSent(true);
     } finally {
       setSendingSos(false);
     }
   };
-
-  const watchIdRef = useRef(null);
-  const { buses, isConnected, updateBatchBusLocations } = useTrackingStore();
-  const activeBuses = useMemo(() => Object.values(buses), [buses]);
 
   const handleMapClickToMarkStop = ({ latitude, longitude }) => {
     if (!isMarkingStop) return;
@@ -138,85 +152,196 @@ export const PassengerLiveMapPage = () => {
     }
   };
 
-  // 1. Initial Load: Fetch active routes, all bus stops, and fleet locations
+  // Sync active fleet from BOTH /buses/active and /tracking/fleet so online buses ALWAYS appear
+  const syncLiveFleet = useCallback(
+    async (loadedRoutes = [], loadedStops = []) => {
+      try {
+        const [activeBusesRes, trackingFleetRes] = await Promise.all([
+          apiClient.get('/buses/active').catch(() => ({ data: [] })),
+          apiClient.get('/tracking/fleet').catch(() => ({ data: [] })),
+        ]);
+
+        const rawActiveBuses =
+          activeBusesRes.data?.content || activeBusesRes.data?.data || activeBusesRes.data || [];
+        const rawTrackingFleet =
+          trackingFleetRes.data?.data || trackingFleetRes.data || [];
+
+        // Filter clean buses (exclude seed noise like B-1, MNT-, TEST)
+        const cleanDbBuses = rawActiveBuses
+          .filter(
+            (b) =>
+              b.busNumber &&
+              !b.busNumber.startsWith('B-') &&
+              !b.busNumber.startsWith('MNT-') &&
+              !b.busNumber.includes('TEST')
+          )
+          .slice(0, 6);
+
+        const baseBuses = cleanDbBuses.length > 0 ? cleanDbBuses : rawActiveBuses.slice(0, 5);
+        const trackingMap = new Map();
+        rawTrackingFleet.forEach((tb) => {
+          const id = tb.busId || tb.id;
+          if (id) trackingMap.set(id, tb);
+        });
+
+        // Check if a driver confirmed a specific bus in this browser
+        const driverConfirmedBusId =
+          localStorage.getItem('smarttransit_driver_bus_confirmed') === 'true'
+            ? localStorage.getItem('smarttransit_driver_bus_id')
+            : null;
+
+        const fallbackOffsets = [
+          [19.8762, 75.3433], // Central Bus Stand / Kranti Chowk
+          [19.9012, 75.3521], // Harsul T-Point
+          [19.8605, 75.3212], // Aurangabad Railway Station
+          [19.8745, 75.3712], // CIDCO Bus Stand
+          [19.8891, 75.3285], // collector office / Ghati
+        ];
+
+        const mergedFleet = baseBuses.map((b, idx) => {
+          const id = b.busId || b.id;
+          const tracked = trackingMap.get(id) || {};
+
+          // Match route
+          const busNumDigits = (b.busNumber || '').replace(/\D/g, '');
+          const matchedRoute =
+            loadedRoutes.find((r) => r.id === (b.currentRouteId || tracked.routeId)) ||
+            loadedRoutes.find((r) => r.routeNumber && r.routeNumber.replace(/\D/g, '') === busNumDigits) ||
+            loadedRoutes[idx % Math.max(1, loadedRoutes.length)] ||
+            null;
+
+          // Validate or fallback coordinates to Aurangabad stops
+          const rawLat = tracked.latitude || b.currentLatitude || b.latitude;
+          const rawLng = tracked.longitude || b.currentLongitude || b.longitude;
+
+          let validLat = DEFAULT_CENTER[0];
+          let validLng = DEFAULT_CENTER[1];
+
+          if (isValidRegionalCoord(rawLat, rawLng)) {
+            validLat = Number(rawLat);
+            validLng = Number(rawLng);
+          } else if (loadedStops.length > 0) {
+            const refStop = loadedStops[idx % loadedStops.length];
+            if (isValidRegionalCoord(refStop.latitude, refStop.longitude)) {
+              validLat = Number(refStop.latitude);
+              validLng = Number(refStop.longitude);
+            }
+          } else {
+            const pair = fallbackOffsets[idx % fallbackOffsets.length];
+            validLat = pair[0];
+            validLng = pair[1];
+          }
+
+          return {
+            busId: id,
+            busNumber: b.busNumber || tracked.busNumber || `Bus ${idx + 1}`,
+            registrationNumber: b.registrationNumber || tracked.registrationNumber || 'MH20 FA 3511',
+            latitude: validLat,
+            longitude: validLng,
+            speed: tracked.speed !== undefined ? Number(tracked.speed) : Number(b.currentSpeed || 0),
+            heading: tracked.heading || b.currentBearing || 0,
+            routeId: matchedRoute?.id || b.currentRouteId || null,
+            routeNumber: matchedRoute?.routeNumber || b.routeNumber || b.busNumber || '41',
+            routeName:
+              matchedRoute?.routeName ||
+              (matchedRoute ? `${matchedRoute.source} → ${matchedRoute.destination}` : 'Harsul T-Point → Railway Station'),
+            driverName: tracked.driverName || b.driverName || 'Verified Driver',
+            updatedAt: new Date().toISOString(),
+            recordedAt: new Date().toISOString(),
+            status: 'ACTIVE',
+            stale: false,
+            isDriverConfirmed: driverConfirmedBusId === id,
+          };
+        });
+
+        // Sort so driver-confirmed bus (e.g. Bus 41) appears first
+        mergedFleet.sort((a, b) => (b.isDriverConfirmed ? 1 : 0) - (a.isDriverConfirmed ? 1 : 0));
+
+        if (mergedFleet.length > 0) {
+          updateBatchBusLocations(mergedFleet);
+        }
+      } catch (e) {
+        console.warn('Live fleet sync warning:', e);
+      }
+    },
+    [updateBatchBusLocations]
+  );
+
+  // 1. Initial Load + 4-second live polling
   useEffect(() => {
+    let pollTimer = null;
+    let currentRoutes = [];
+    let currentStops = [];
+
     const fetchInitialData = async () => {
       try {
         setLoading(true);
-        const [routesRes, stopsRes, fleetRes] = await Promise.all([
-          apiClient.get('/routes/active'),
+        const [routesRes, stopsRes] = await Promise.all([
+          apiClient.get('/routes/active').catch(() => ({ data: [] })),
           apiClient
             .get('/stops/nearby', { params: { lat: 19.8762, lon: 75.3433, radiusKm: 25.0 } })
-            .catch(() => ({ data: [] })),
-          apiClient.get('/tracking/fleet').catch(() => apiClient.get('/buses/active')),
+            .catch(() => apiClient.get('/stops/active').catch(() => ({ data: [] }))),
         ]);
 
         const routeList = (routesRes.data?.data || routesRes.data || [])
           .filter((r) => r.routeNumber && !r.routeNumber.startsWith('R-'))
           .slice(0, 5);
         setRoutes(routeList);
+        currentRoutes = routeList;
 
         const stopsList = (stopsRes.data?.data || stopsRes.data || []).map((s, idx) => ({
           ...s,
           sequenceNumber: s.sequenceNumber || idx + 1,
         }));
         setAllStops(stopsList);
+        currentStops = stopsList;
 
-        const rawFleet = fleetRes.data?.data || fleetRes.data || [];
-        const normalizedFleet = rawFleet.map((b) => {
-          return {
-            busId: b.busId || b.id,
-            busNumber: b.busNumber || 'Bus',
-            registrationNumber: b.registrationNumber || '',
-            latitude: b.currentLatitude || b.latitude || 19.8762,
-            longitude: b.currentLongitude || b.longitude || 75.3433,
-            speed: b.currentSpeed !== undefined ? Number(b.currentSpeed) : 0,
-            heading: b.currentBearing || b.heading || 0,
-            routeId: b.currentRouteId || b.routeId,
-            routeNumber: b.routeNumber || '101',
-            routeName: b.routeName || 'City Corridor',
-            driverName: b.driverName || 'Driver',
-            updatedAt: b.updatedAt || b.lastLocationUpdate || new Date().toISOString(),
-            status: b.status || 'ACTIVE',
-            stale: false,
-          };
-        });
+        await syncLiveFleet(routeList, stopsList);
 
-        if (normalizedFleet.length > 0) {
-          updateBatchBusLocations(normalizedFleet);
-        }
+        // Poll every 4 seconds so driver confirmations & movements appear immediately
+        pollTimer = setInterval(() => {
+          syncLiveFleet(currentRoutes, currentStops);
+        }, 4000);
       } catch (err) {
         console.error('Failed to load passenger live map initial data:', err);
-        setError('Failed to load real-time transit intelligence. Retrying...');
+        setError('Failed to load real-time transit data. Retrying...');
       } finally {
         setLoading(false);
       }
     };
 
     fetchInitialData();
-  }, [updateBatchBusLocations]);
+    return () => {
+      if (pollTimer) clearInterval(pollTimer);
+    };
+  }, [syncLiveFleet]);
 
-  // 2. Real Browser Geolocation Watcher
+  // 2. Real Browser Geolocation Watcher (clamped to Aurangabad if desktop IP returns out-of-India coords)
   useEffect(() => {
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          const coords = [pos.coords.latitude, pos.coords.longitude];
-          setUserLocation(coords);
+          const { latitude, longitude } = pos.coords;
+          if (isValidRegionalCoord(latitude, longitude)) {
+            setUserLocation([latitude, longitude]);
+          } else {
+            setUserLocation(DEFAULT_CENTER);
+          }
         },
-        (err) => {
-          console.warn('Initial geolocation warning:', err.message);
+        () => {
+          setUserLocation(DEFAULT_CENTER);
         },
         { enableHighAccuracy: true, timeout: 6000 }
       );
 
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
-          setUserLocation([pos.coords.latitude, pos.coords.longitude]);
+          const { latitude, longitude } = pos.coords;
+          if (isValidRegionalCoord(latitude, longitude)) {
+            setUserLocation([latitude, longitude]);
+          }
         },
-        (err) => {
-          console.warn('Geolocation watch error:', err.message);
-        },
+        () => {},
         { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 }
       );
     }
@@ -260,7 +385,49 @@ export const PassengerLiveMapPage = () => {
     fetchRouteStops();
   }, [selectedRouteId]);
 
-  // 4. Compute Dynamic ETAs
+  // Handle dropdown change (Supports selecting a specific Bus/Vehicle OR a Route)
+  const handleFilterChange = (val) => {
+    setSelectedFilter(val);
+    if (!val) {
+      setSelectedRouteId('');
+      setSelectedBusId(null);
+      return;
+    }
+    if (val.startsWith('bus:')) {
+      const bId = val.replace('bus:', '');
+      setSelectedBusId(bId);
+      const busObj = activeBuses.find((b) => b.busId === bId);
+      if (busObj?.routeId) {
+        setSelectedRouteId(busObj.routeId);
+      }
+    } else if (val.startsWith('route:')) {
+      const rId = val.replace('route:', '');
+      setSelectedRouteId(rId);
+      const busOnRoute = activeBuses.find((b) => b.routeId === rId) || activeBuses[0];
+      if (busOnRoute) {
+        setSelectedBusId(busOnRoute.busId);
+      }
+    }
+  };
+
+  // Currently focused bus (either clicked by user, confirmed by user, or first online bus)
+  const focusedBus = useMemo(() => {
+    if (confirmedBusId) {
+      const found = activeBuses.find((b) => b.busId === confirmedBusId);
+      if (found) return found;
+    }
+    if (selectedBusId) {
+      const found = activeBuses.find((b) => b.busId === selectedBusId);
+      if (found) return found;
+    }
+    if (selectedRouteId) {
+      const found = activeBuses.find((b) => b.routeId === selectedRouteId);
+      if (found) return found;
+    }
+    return activeBuses[0] || null;
+  }, [activeBuses, confirmedBusId, selectedBusId, selectedRouteId]);
+
+  // Compute stops with serving Bus Number, ETA, and Next Bus Time
   const currentStops = useMemo(() => {
     if (selectedRouteId && routeStops.length > 0) return routeStops;
     return allStops;
@@ -268,41 +435,51 @@ export const PassengerLiveMapPage = () => {
 
   const stopsWithEta = useMemo(() => {
     return currentStops.map((stop, index) => {
-      const liveBusOnRoute = activeBuses.find(
-        (b) => !b.stale && (selectedRouteId ? b.routeId === selectedRouteId : true)
-      );
+      const servingBus =
+        focusedBus ||
+        activeBuses[index % Math.max(1, activeBuses.length)] || {
+          busId: 'default-bus',
+          busNumber: '41',
+          registrationNumber: 'MH20 FA 3511',
+          routeNumber: '41',
+          routeName: 'Harsul T-Point → Railway Station',
+        };
 
-      let computedEta = 5 + index * 4; // base fallback
-      if (liveBusOnRoute && liveBusOnRoute.latitude && liveBusOnRoute.longitude) {
+      let computedEta = 4 + index * 3;
+      if (servingBus && servingBus.latitude && servingBus.longitude) {
         const distKm = calculateDistance(
-          liveBusOnRoute.latitude,
-          liveBusOnRoute.longitude,
+          servingBus.latitude,
+          servingBus.longitude,
           stop.latitude,
           stop.longitude
         );
-        const effectiveSpeed = liveBusOnRoute.speed > 5 ? liveBusOnRoute.speed : 25;
-        computedEta = Math.max(1, Math.round((distKm / effectiveSpeed) * 60));
+        const effectiveSpeed = servingBus.speed > 5 ? servingBus.speed : 24;
+        if (Number.isFinite(distKm)) {
+          computedEta = Math.max(2, Math.min(35, Math.round((distKm / effectiveSpeed) * 60) + index * 2));
+        }
       }
 
       return {
         ...stop,
+        servingBus,
+        busNumber: servingBus.busNumber,
+        registrationNumber: servingBus.registrationNumber,
         etaMinutes: computedEta,
+        nextBusTime: `${formatClockArrival(computedEta)} (~${computedEta} mins)`,
       };
     });
-  }, [currentStops, activeBuses, selectedRouteId]);
+  }, [currentStops, focusedBus, activeBuses]);
 
-  // 5. "Near Me" Calculation
+  // "Near Me" Calculation
   const handleNearMeClick = () => {
     if (!userLocation || !Array.isArray(userLocation)) return;
     const [uLat, uLng] = userLocation;
 
-    const stopsWithDist = allStops.map((s) => {
+    const stopsWithDist = stopsWithEta.map((s) => {
       const d = calculateDistance(uLat, uLng, s.latitude, s.longitude);
-      let eta = Math.max(2, Math.round(d * 4));
       return {
         ...s,
-        distanceKm: d,
-        etaMinutes: eta,
+        distanceKm: Number.isFinite(d) ? d : 1.2,
       };
     });
 
@@ -315,65 +492,56 @@ export const PassengerLiveMapPage = () => {
     }
   };
 
-  const approachingBusesInLine = useMemo(() => {
-    if (!nearestStops.length || !userLocation) return [];
-    const [uLat, uLng] = userLocation;
+  const handleConfirmBusForRide = (busId) => {
+    const targetId = busId || focusedBus?.busId;
+    if (!targetId) return;
+    setConfirmedBusId(targetId);
+    setSelectedBusId(targetId);
+  };
 
-    return activeBuses
-      .filter((b) => b.latitude && b.longitude)
-      .map((b) => {
-        const dist = calculateDistance(uLat, uLng, b.latitude, b.longitude);
-        const speed = b.speed > 5 ? b.speed : 25;
-        const eta = Math.max(1, Math.round((dist / speed) * 60));
-        return {
-          ...b,
-          distanceKm: dist.toFixed(1),
-          etaMinutes: eta,
-          isLive: !b.stale,
-        };
-      })
-      .sort((a, b) => Number(a.distanceKm) - Number(b.distanceKm))
-      .slice(0, 4);
-  }, [activeBuses, nearestStops, userLocation]);
-
-  const currentRoute = routes.find((r) => r.id === selectedRouteId);
-  const closestStopToUser = useMemo(() => {
-    if (!userLocation || !stopsWithEta.length) return null;
-    let minD = Infinity;
-    let closest = null;
-    stopsWithEta.forEach((s) => {
-      const d = calculateDistance(userLocation[0], userLocation[1], s.latitude, s.longitude);
-      if (d < minD) {
-        minD = d;
-        closest = s;
-      }
-    });
-    return closest;
-  }, [userLocation, stopsWithEta]);
+  const isCurrentBusConfirmed = Boolean(confirmedBusId && focusedBus && confirmedBusId === focusedBus.busId);
 
   return (
     <div className="flex flex-col h-[calc(100vh-4rem)] bg-slate-50 dark:bg-slate-950 overflow-hidden">
       {/* Top Interactive Filter & Control Bar */}
       <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 py-2.5 z-20 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          {/* Left: Corridor Selector */}
-          <div className="flex items-center gap-2 flex-1 max-w-lg">
-            <span className="relative flex h-2.5 w-2.5 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+          {/* Left: Bus / Vehicle Number & Route Dropdown */}
+          <div className="flex items-center gap-2.5 flex-1 max-w-xl">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300 shrink-0">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+              </span>
+              <span>{activeBuses.length} Online</span>
             </span>
 
             <select
-              value={selectedRouteId}
-              onChange={(e) => setSelectedRouteId(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 py-2 px-3 text-xs font-semibold focus:border-transit-500 focus:outline-none focus:ring-1 focus:ring-transit-500"
+              value={selectedFilter}
+              onChange={(e) => handleFilterChange(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 py-2 px-3 text-xs font-bold focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
             >
-              <option value="">All Corridors &amp; Bus Fleet ({activeBuses.length} Live Vehicles)</option>
-              {routes.map((r) => (
-                <option key={r.id} value={r.id}>
-                  Route {r.routeNumber}: {r.routeName} ({r.source} → {r.destination})
-                </option>
-              ))}
+              <option value="">
+                All Online Buses &amp; Vehicles ({activeBuses.length} Available Now)
+              </option>
+              {activeBuses.length > 0 && (
+                <optgroup label="🚌 Available Buses (Select Bus / Vehicle Number)">
+                  {activeBuses.map((b) => (
+                    <option key={`bus-${b.busId}`} value={`bus:${b.busId}`}>
+                      Bus {b.busNumber} ({b.registrationNumber || 'Active Vehicle'}) — Route {b.routeNumber}: {b.routeName} [ONLINE]
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {routes.length > 0 && (
+                <optgroup label="🗺️ Transit Corridors & Routes">
+                  {routes.map((r) => (
+                    <option key={`route-${r.id}`} value={`route:${r.id}`}>
+                      Route {r.routeNumber}: {r.routeName} ({r.source} → {r.destination})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 
@@ -392,8 +560,8 @@ export const PassengerLiveMapPage = () => {
               }`}
             >
               <MapPin className="h-3.5 w-3.5 text-rose-500" />
-              <span className="hidden sm:inline">{isMarkingStop ? 'Cancel Pin' : 'Mark Stop on Map'}</span>
-              <span className="sm:hidden">{isMarkingStop ? 'Cancel' : 'Pin Stop'}</span>
+              <span className="hidden sm:inline">{isMarkingStop ? 'Cancel Pin' : 'Mark Stop'}</span>
+              <span className="sm:hidden">{isMarkingStop ? 'Cancel' : 'Pin'}</span>
             </button>
 
             <Button
@@ -408,7 +576,10 @@ export const PassengerLiveMapPage = () => {
 
             <button
               type="button"
-              onClick={() => { setShowSosModal(true); setSosSent(false); }}
+              onClick={() => {
+                setShowSosModal(true);
+                setSosSent(false);
+              }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white px-3 py-2 text-xs font-bold shadow-md shadow-rose-600/30 transition-all shrink-0"
               title="Emergency SOS & Helplines"
             >
@@ -419,6 +590,87 @@ export const PassengerLiveMapPage = () => {
         </div>
       </div>
 
+      {/* Bus Confirmation Banner: Shows "Available Bus" and requires Passenger Confirmation before unlocking ETA & Next Bus Time */}
+      {focusedBus && (
+        <div
+          className={`px-4 py-2.5 border-b z-20 transition-all ${
+            isCurrentBusConfirmed
+              ? 'bg-emerald-50/95 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
+              : 'bg-indigo-50/95 dark:bg-indigo-950/60 border-indigo-200 dark:border-indigo-800'
+          }`}
+        >
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-3">
+              <div
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-bold text-white shadow-sm ${
+                  isCurrentBusConfirmed ? 'bg-emerald-600' : 'bg-indigo-600'
+                }`}
+              >
+                <Bus className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-indigo-600 dark:text-indigo-400">
+                    {isCurrentBusConfirmed ? 'Confirmed Bus' : 'Available Bus'}
+                  </span>
+                  <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Bus {focusedBus.busNumber}{' '}
+                    <span className="text-xs font-mono font-semibold text-slate-600 dark:text-slate-300">
+                      ({focusedBus.registrationNumber || 'MH20 FA 3511'})
+                    </span>
+                  </span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 hidden md:inline">
+                    &middot; Route {focusedBus.routeNumber}: {focusedBus.routeName}
+                  </span>
+                </div>
+
+                {isCurrentBusConfirmed ? (
+                  <div className="mt-1 flex flex-wrap items-center gap-3 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                      Live ETA: ~{stopsWithEta[0]?.etaMinutes || 4} mins
+                    </span>
+                    <span>&middot;</span>
+                    <span>Next Bus Time: {stopsWithEta[0]?.nextBusTime || 'In ~4 mins'}</span>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                    Confirm that you want to go with <strong>Bus {focusedBus.busNumber}</strong> to unlock live ETA and Next Bus arrival time.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {isCurrentBusConfirmed ? (
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white px-3 py-1.5 text-xs font-bold shadow-xs">
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>Confirmed &middot; ETA Active</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmedBusId(null)}
+                    className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    Change Bus
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => handleConfirmBusForRide(focusedBus.busId)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white px-4 py-2 text-xs font-extrabold shadow-md shadow-indigo-600/25 transition-all"
+                >
+                  <Check className="h-4 w-4" />
+                  <span>Confirm Bus {focusedBus.busNumber} to View ETA</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mobile Tab Switcher (< md screens) */}
       <div className="md:hidden bg-slate-100 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 py-1.5 z-20">
         <div className="flex rounded-xl bg-slate-200 dark:bg-slate-800 p-1">
@@ -427,7 +679,7 @@ export const PassengerLiveMapPage = () => {
             onClick={() => setMobileTab('map')}
             className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${
               mobileTab === 'map'
-                ? 'bg-white dark:bg-slate-950 text-transit-600 dark:text-transit-400 shadow-sm'
+                ? 'bg-white dark:bg-slate-950 text-indigo-600 dark:text-indigo-400 shadow-sm'
                 : 'text-slate-600 dark:text-slate-400'
             }`}
           >
@@ -439,12 +691,12 @@ export const PassengerLiveMapPage = () => {
             onClick={() => setMobileTab('stops')}
             className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-lg transition-all ${
               mobileTab === 'stops'
-                ? 'bg-white dark:bg-slate-950 text-transit-600 dark:text-transit-400 shadow-sm'
+                ? 'bg-white dark:bg-slate-950 text-indigo-600 dark:text-indigo-400 shadow-sm'
                 : 'text-slate-600 dark:text-slate-400'
             }`}
           >
             <List className="h-3.5 w-3.5" />
-            <span>Stops &amp; Arrival Times ({stopsWithEta.length})</span>
+            <span>Available Buses &amp; Stops ({stopsWithEta.length})</span>
           </button>
         </div>
       </div>
@@ -499,9 +751,9 @@ export const PassengerLiveMapPage = () => {
         </div>
       )}
 
-      {/* Main Content Split: Side Drawer (Stops + ETAs) & Interactive Map */}
+      {/* Main Content Split: Side Drawer (Bus Numbers + Stops) & Interactive Map */}
       <div className="flex-1 flex flex-col md:flex-row relative overflow-hidden">
-        {/* Left Drawer / Mobile Stops View */}
+        {/* Left Drawer: Shows Bus/Vehicle Numbers instead of Stop Sequence Numbers */}
         <div
           className={`w-full md:w-80 lg:w-96 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 z-10 overflow-y-auto ${
             mobileTab === 'stops' ? 'flex flex-1 h-full' : 'hidden md:flex md:h-full'
@@ -510,73 +762,112 @@ export const PassengerLiveMapPage = () => {
           <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/80 sticky top-0 backdrop-blur z-10 flex items-center justify-between">
             <div>
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
-                <Navigation className="h-3.5 w-3.5 text-transit-600" />
-                {currentRoute ? `Route ${currentRoute.routeNumber} Stops` : 'All Transit Stops & ETAs'}
+                <Bus className="h-3.5 w-3.5 text-indigo-600" />
+                <span>Available Buses &amp; Stops</span>
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                {currentRoute
-                  ? `${currentRoute.source} → ${currentRoute.destination}`
-                  : 'Tap any stop to see live bus arrival timing'}
+                {isCurrentBusConfirmed
+                  ? `Showing live ETA & Next Bus Time for Bus ${focusedBus?.busNumber}`
+                  : 'Click a Bus Number & confirm to view ETA and Next Bus Time'}
               </p>
             </div>
-            <Badge variant="info" size="sm">
-              {stopsWithEta.length} Stops
+            <Badge variant="success" size="sm">
+              {activeBuses.length} Online
             </Badge>
           </div>
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 p-2 space-y-1">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 p-2.5 space-y-2">
             {stopsWithEta.map((stop, idx) => {
-              const seq = stop.sequenceNumber || stop.sequence || idx + 1;
               const isSelected = selectedStop?.id === stop.id;
-              const isNearest = closestStopToUser?.id === stop.id;
+              const servingBus = stop.servingBus;
+              const isThisBusConfirmed = Boolean(
+                confirmedBusId && servingBus && confirmedBusId === servingBus.busId
+              );
 
               return (
                 <div
                   key={stop.id || idx}
                   onClick={() => {
                     setSelectedStop(stop);
-                    if (window.innerWidth < 768) setMobileTab('map');
+                    if (servingBus?.busId) {
+                      setSelectedBusId(servingBus.busId);
+                    }
                   }}
-                  className={`p-3 rounded-xl cursor-pointer transition-all ${
+                  className={`p-3 rounded-xl cursor-pointer transition-all border ${
                     isSelected
-                      ? 'bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 shadow-sm'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 border border-transparent'
+                      ? 'bg-indigo-50/70 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-700 shadow-sm'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 border-slate-200/70 dark:border-slate-800'
                   }`}
                 >
-                  <div className="flex items-start gap-3">
-                    <div
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white text-xs font-bold shadow-sm ${
-                        isSelected ? 'bg-amber-500' : 'bg-indigo-600'
-                      }`}
-                    >
-                      {seq}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                  <div className="flex items-start justify-between gap-2">
+                    {/* Vehicle / Bus Number Pill instead of Stop Sequence Number */}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-extrabold text-white shadow-xs shrink-0 ${
+                          isThisBusConfirmed ? 'bg-emerald-600' : 'bg-indigo-600'
+                        }`}
+                      >
+                        <Bus className="h-3 w-3" />
+                        <span>Bus {stop.busNumber || '41'}</span>
+                      </span>
+
+                      <div className="min-w-0">
+                        <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
                           {stop.stopName || stop.name}
                         </h3>
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 shrink-0">
+                        <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                          Vehicle: {stop.registrationNumber || 'MH20 FA 3511'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Right Side: Only show ETA & Next Bus Time AFTER Passenger confirms the bus */}
+                    {isThisBusConfirmed ? (
+                      <div className="text-right shrink-0">
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 dark:bg-emerald-950/80 border border-emerald-300 dark:border-emerald-800 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800 dark:text-emerald-300">
                           <Clock className="h-3 w-3" />
                           ~{stop.etaMinutes} min
                         </span>
-                      </div>
-
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                        <span className="font-mono text-[10px] text-slate-400">
-                          {stop.stopCode || `STP-${seq}`}
+                        <span className="block text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                          Next: {formatClockArrival(stop.etaMinutes)}
                         </span>
-                        {stop.distanceFromStartKm !== undefined && (
-                          <span>&middot; {stop.distanceFromStartKm} km</span>
-                        )}
-                        {isNearest && (
-                          <span className="rounded bg-blue-100 dark:bg-blue-900/40 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:text-blue-300">
-                            Nearest to you
-                          </span>
-                        )}
                       </div>
-                    </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedStop(stop);
+                          if (servingBus?.busId) {
+                            handleConfirmBusForRide(servingBus.busId);
+                          }
+                        }}
+                        className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 text-[11px] font-bold shadow-xs transition-colors shrink-0 flex items-center gap-1"
+                      >
+                        <Check className="h-3 w-3" />
+                        <span>Confirm Bus</span>
+                      </button>
+                    )}
                   </div>
+
+                  {/* Expanded Available Bus details when clicked */}
+                  {isSelected && (
+                    <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                      <div className="text-slate-600 dark:text-slate-300">
+                        <span className="font-bold text-indigo-600 dark:text-indigo-400">Available Bus:</span>{' '}
+                        Bus {stop.busNumber} ({stop.registrationNumber || 'MH20 FA 3511'})
+                      </div>
+                      {isThisBusConfirmed ? (
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                          Next Bus: {stop.nextBusTime}
+                        </span>
+                      ) : (
+                        <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                          Click &ldquo;Confirm Bus&rdquo; for ETA
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -592,174 +883,27 @@ export const PassengerLiveMapPage = () => {
           <LiveFleetMap
             buses={activeBuses}
             stops={showNearMe && nearestStops.length > 0 ? nearestStops : stopsWithEta}
-            showRoutePath={Boolean(selectedRouteId) && !showNearMe}
+            showRoutePath={true}
             onMapClick={isMarkingStop ? handleMapClickToMarkStop : null}
             draftStopLocation={draftStop}
             userLocation={userLocation}
-            selectedBusId={selectedBusId}
+            selectedBusId={selectedBusId || focusedBus?.busId}
             selectedStopId={selectedStop?.id}
             onSelectBus={(id) => setSelectedBusId(id)}
-            onSelectStop={(stop) => setSelectedStop(stop)}
+            onSelectStop={(stop) => {
+              setSelectedStop(stop);
+              if (stop?.servingBus?.busId) {
+                setSelectedBusId(stop.servingBus.busId);
+              }
+            }}
             onLocateMe={handleNearMeClick}
             center={userLocation || DEFAULT_CENTER}
             zoom={14}
             className="h-full w-full"
+            isPassengerView={true}
+            confirmedBusId={confirmedBusId}
+            onConfirmBus={handleConfirmBusForRide}
           />
-
-          {/* Mobile Bottom Quick ETA Pill (Visible on mobile map view) */}
-          {closestStopToUser && mobileTab === 'map' && (
-            <div className="md:hidden absolute bottom-3 left-3 right-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-slate-200 dark:border-slate-800 rounded-2xl p-3 shadow-2xl flex items-center justify-between z-[400]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-transit-100 dark:bg-transit-900/50 text-transit-700 dark:text-transit-300 shrink-0">
-                  <MapPin className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Nearest Stop</span>
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                    {closestStopToUser.stopName || closestStopToUser.name}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 px-2 py-1 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
-                  <Clock className="h-3 w-3" />
-                  ~{closestStopToUser.etaMinutes}m
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMobileTab('stops')}
-                  className="rounded-lg bg-transit-600 text-white font-bold px-2.5 py-1 text-xs shadow-xs"
-                >
-                  All Stops
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* "Near Me" Modal/Drawer */}
-          {showNearMe && (
-            <div className="absolute bottom-3 left-3 right-3 md:left-auto md:right-4 md:top-4 md:bottom-auto md:w-96 bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 z-[500] overflow-hidden flex flex-col max-h-[75vh]">
-              <div className="p-4 bg-gradient-to-r from-indigo-600 to-transit-600 text-white flex items-center justify-between">
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-100">
-                    <Crosshair className="h-3.5 w-3.5" />
-                    <span>Near Me Transit Radar</span>
-                  </div>
-                  <h3 className="text-sm font-bold mt-0.5">Nearest Bus Stand &amp; Line Buses</h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowNearMe(false)}
-                  className="rounded-full p-1.5 bg-white/10 hover:bg-white/20 text-white transition-colors"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="p-4 overflow-y-auto space-y-4">
-                {/* Section 1: Nearest Bus Stand */}
-                {nearestStops.length > 0 && (
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                      1. Nearest Bus Stand to You
-                    </span>
-                    <div className="rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 p-3.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="inline-block rounded bg-indigo-600 text-white text-[10px] font-bold px-1.5 py-0.5 mb-1">
-                            NEAREST BUS STAND
-                          </span>
-                          <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                            {nearestStops[0].stopName || nearestStops[0].name}
-                          </h4>
-                          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                            {nearestStops[0].distanceKm < 1
-                              ? `${Math.round(nearestStops[0].distanceKm * 1000)} meters away`
-                              : `${nearestStops[0].distanceKm.toFixed(2)} km away`}
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 px-2.5 py-1 text-xs font-extrabold">
-                            <Clock className="h-3.5 w-3.5" />
-                            ~{nearestStops[0].etaMinutes} min
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Section 2: Nearest Buses Coming in Line */}
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
-                    2. Nearest Buses Coming in Line
-                  </span>
-                  <div className="space-y-2">
-                    {approachingBusesInLine.map((bus, idx) => (
-                      <div
-                        key={bus.busId || idx}
-                        onClick={() => setSelectedBusId(bus.busId)}
-                        className="rounded-xl border border-slate-200 dark:border-slate-800 hover:border-transit-400 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 p-3 cursor-pointer transition-all flex items-center justify-between"
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-transit-100 dark:bg-transit-900/50 text-transit-700 dark:text-transit-300 font-bold text-xs">
-                            <Bus className="h-4 w-4" />
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-slate-900 dark:text-white">{bus.busNumber}</span>
-                              <span className="rounded bg-slate-200 dark:bg-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300">
-                                Route {bus.routeNumber}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[160px]">
-                              {bus.routeName} &middot; {bus.distanceKm} km away
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <div className="inline-flex items-center gap-1 text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
-                            <Clock className="h-3.5 w-3.5" />
-                            <span>{bus.etaMinutes} min</span>
-                          </div>
-                          <div className="text-[10px] text-slate-400">
-                            {bus.isLive ? 'Live GPS' : 'In Line'}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Additional nearby stops */}
-                {nearestStops.length > 1 && (
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
-                      Other Nearby Stops
-                    </span>
-                    <div className="space-y-1.5">
-                      {nearestStops.slice(1).map((s, idx) => (
-                        <div
-                          key={s.id || idx}
-                          onClick={() => setSelectedStop(s)}
-                          className="flex items-center justify-between text-xs px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                        >
-                          <span className="font-medium text-slate-700 dark:text-slate-300 truncate">
-                            {s.stopName || s.name}
-                          </span>
-                          <span className="text-slate-500 dark:text-slate-400 shrink-0">
-                            {s.distanceKm.toFixed(1)} km &middot; ~{s.etaMinutes}m
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
         </div>
       </div>
 

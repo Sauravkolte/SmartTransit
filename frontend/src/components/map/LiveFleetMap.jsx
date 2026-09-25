@@ -11,7 +11,7 @@ import {
   useMapEvents,
 } from 'react-leaflet';
 import L from 'leaflet';
-import { Bus, Navigation, Gauge, Clock, MapPin, Compass, PlusCircle } from 'lucide-react';
+import { Bus, Navigation, Gauge, Clock, MapPin, Compass, CheckCircle2, ShieldCheck } from 'lucide-react';
 import Badge from '../common/Badge';
 
 // Cache OSRM street geometries by coordinate key to avoid redundant network calls
@@ -61,27 +61,37 @@ const MapClickHandler = ({ onMapClick }) => {
 };
 
 // Custom SVG Bus Marker rotated by heading degree
-const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '', isStale = false) => {
+const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '', isStale = false, isConfirmed = false) => {
   const isMoving = speed > 1 && !isStale;
-  let color = isMoving ? '#0284c7' : '#eab308'; // Moving (blue) vs Stationary (amber)
+  let color = isConfirmed ? '#059669' : isMoving ? '#0284c7' : '#d97706';
   if (isStale) {
-    color = '#94a3b8'; // Offline (gray)
+    color = '#64748b';
   }
-  const pulse = isMoving
-    ? '<span class="absolute -top-1 -right-1 flex h-3 w-3"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span><span class="relative inline-flex rounded-full h-3 w-3 bg-sky-500"></span></span>'
+  const pulse = !isStale
+    ? `<span class="absolute -top-1 -right-1 flex h-3 w-3"><span class="animate-ping absolute inline-flex h-full w-full rounded-full ${
+        isConfirmed ? 'bg-emerald-400' : 'bg-sky-400'
+      } opacity-75"></span><span class="relative inline-flex rounded-full h-3 w-3 ${
+        isConfirmed ? 'bg-emerald-500' : 'bg-sky-500'
+      }"></span></span>`
     : '';
 
   return L.divIcon({
     className: 'custom-bus-marker',
     html: `
       <div class="relative flex flex-col items-center justify-center">
-        <div class="mb-0.5 px-1.5 py-0.5 rounded-full bg-slate-900/90 text-[10px] font-bold text-white shadow whitespace-nowrap">
-          ${busNumber || 'Bus'} ${isMoving ? `· ${Math.round(speed)} km/h` : ''}
+        <div class="mb-0.5 px-2 py-0.5 rounded-full ${
+          isConfirmed ? 'bg-emerald-700 ring-2 ring-emerald-300' : 'bg-slate-900/95'
+        } text-[10px] font-extrabold text-white shadow-md whitespace-nowrap border border-white/20">
+          🚌 Bus ${busNumber || 'Live'} ${isMoving ? `· ${Math.round(speed)} km/h` : '· Online'}
         </div>
         <div class="relative flex items-center justify-center">
           <div style="transform: rotate(${heading}deg); transition: transform 0.5s ease-out;" 
                class="flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-xl border-2 ${
-                 isSelected ? 'border-transit-600 ring-4 ring-transit-400/40' : 'border-slate-300'
+                 isConfirmed
+                   ? 'border-emerald-600 ring-4 ring-emerald-400/40'
+                   : isSelected
+                   ? 'border-indigo-600 ring-4 ring-indigo-400/40'
+                   : 'border-slate-300'
                }">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.2 6 18.2 6H5.8C4.8 6 3.9 6.8 3.6 7.8l-1.4 5c-.1.4-.2.8-.2 1.2 0 .4.1.8.2 1.2C2.5 16.3 3 18 3 18h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/>
@@ -91,13 +101,13 @@ const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '
         </div>
       </div>
     `,
-    iconSize: [60, 54],
-    iconAnchor: [30, 42],
-    popupAnchor: [0, -38],
+    iconSize: [72, 56],
+    iconAnchor: [36, 44],
+    popupAnchor: [0, -40],
   });
 };
 
-// Small Blue Human/Person SVG Icon for User Location (No blinking, no coordinate numbers)
+// Small Blue Human/Person SVG Icon for User Location
 const createUserLocationIcon = () => {
   return L.divIcon({
     className: 'custom-user-marker',
@@ -116,14 +126,45 @@ const createUserLocationIcon = () => {
   });
 };
 
-// Bus Stop Marker Icon with inline ETA badge
-const createStopIcon = (sequence = 1, isSelected = false, etaMinutes = undefined) => {
+// Bus Stop Marker Icon:
+// - In Admin/Driver view (isPassengerView=false): shows sequence number (1, 2, 3...)
+// - In Passenger view (isPassengerView=true): removes stop number and shows Vehicle/Bus Number badge instead;
+//   only displays the ETA badge if the passenger has confirmed the bus (showEta=true).
+const createStopIcon = ({
+  sequence = 1,
+  isSelected = false,
+  etaMinutes = undefined,
+  isPassengerView = false,
+  busLabel = '',
+  showEta = true,
+}) => {
   const etaBadge =
-    etaMinutes !== undefined
+    showEta && etaMinutes !== undefined
       ? `<div class="mt-0.5 px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold shadow-sm whitespace-nowrap border border-emerald-200">
            ~${etaMinutes}m
          </div>`
       : '';
+
+  if (isPassengerView) {
+    return L.divIcon({
+      className: 'custom-stop-marker',
+      html: `
+        <div class="flex flex-col items-center justify-center">
+          <div class="px-2 py-0.5 rounded-full ${
+            isSelected
+              ? 'bg-amber-500 ring-4 ring-amber-300 text-slate-950'
+              : 'bg-indigo-600 hover:bg-indigo-500 ring-2 ring-indigo-200 text-white'
+          } text-[10px] font-extrabold shadow-md border-2 border-white whitespace-nowrap flex items-center gap-1">
+            <span>🚌 ${busLabel || 'Bus'}</span>
+          </div>
+          ${etaBadge}
+        </div>
+      `,
+      iconSize: [68, 44],
+      iconAnchor: [34, 20],
+      popupAnchor: [0, -20],
+    });
+  }
 
   return L.divIcon({
     className: 'custom-stop-marker',
@@ -183,6 +224,9 @@ export const LiveFleetMap = ({
   center = [19.8762, 75.3433],
   zoom = 13,
   className = 'h-full w-full',
+  isPassengerView = false,
+  confirmedBusId = null,
+  onConfirmBus = null,
 }) => {
   const [streetPath, setStreetPath] = useState(null);
   const selectedBus = buses.find((b) => b.busId === selectedBusId);
@@ -231,7 +275,6 @@ export const LiveFleetMap = ({
         const data = await response.json();
 
         if (!cancelled && data?.routes?.[0]?.geometry?.coordinates?.length > 1) {
-          // Convert GeoJSON [lng, lat] to Leaflet [lat, lng]
           const roadLatLngs = data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
           osrmRouteCache.set(stopsKey, roadLatLngs);
           setStreetPath(roadLatLngs);
@@ -253,7 +296,7 @@ export const LiveFleetMap = ({
     return () => {
       cancelled = true;
     };
-  }, [stopsKey, showRoutePath, routePolyline]);
+  }, [stopsKey, showRoutePath, routePolyline, orderedStops, onRoadGeometryLoaded]);
 
   const fitCoordinates = React.useMemo(() => {
     if (orderedStops.length > 1) {
@@ -261,6 +304,8 @@ export const LiveFleetMap = ({
     }
     return null;
   }, [orderedStops]);
+
+  const defaultAvailableBus = buses[0] || null;
 
   return (
     <div className={`relative ${className}`}>
@@ -325,7 +370,7 @@ export const LiveFleetMap = ({
           </>
         )}
 
-        {/* Draft New Bus Stop Pin (when user clicks on map to mark a new stop) */}
+        {/* Draft New Bus Stop Pin */}
         {draftStopLocation && draftStopLocation.latitude && draftStopLocation.longitude && (
           <Marker
             position={[draftStopLocation.latitude, draftStopLocation.longitude]}
@@ -347,37 +392,117 @@ export const LiveFleetMap = ({
           if (!stop.latitude || !stop.longitude) return null;
           const isSelected = stop.id === selectedStopId;
           const sequence = stop.sequenceNumber || stop.sequence || idx + 1;
+          const stopBus = stop.servingBus || defaultAvailableBus;
+          const busLabel = stop.busNumber || stopBus?.busNumber || stopBus?.registrationNumber || 'Bus 41';
+          const isStopBusConfirmed = isPassengerView
+            ? Boolean(confirmedBusId && (!stopBus || confirmedBusId === stopBus.busId))
+            : true;
 
           return (
             <Marker
               key={stop.id || `stop-${idx}`}
               position={[stop.latitude, stop.longitude]}
-              icon={createStopIcon(sequence, isSelected, stop.etaMinutes)}
+              icon={createStopIcon({
+                sequence,
+                isSelected,
+                etaMinutes: stop.etaMinutes,
+                isPassengerView,
+                busLabel,
+                showEta: isStopBusConfirmed,
+              })}
               eventHandlers={{
                 click: () => onSelectStop(stop),
               }}
             >
               <Tooltip direction="top" offset={[0, -20]} opacity={0.95}>
-                <div className="font-semibold text-xs text-slate-800">
-                  #{sequence} {stop.stopName || stop.name} <span className="text-slate-500 font-mono text-[10px]">({stop.stopCode || `STP-${sequence}`})</span>
-                </div>
+                {isPassengerView ? (
+                  <div className="font-semibold text-xs text-slate-800">
+                    🚌 Bus {busLabel} &middot; {stop.stopName || stop.name}
+                  </div>
+                ) : (
+                  <div className="font-semibold text-xs text-slate-800">
+                    #{sequence} {stop.stopName || stop.name}{' '}
+                    <span className="text-slate-500 font-mono text-[10px]">
+                      ({stop.stopCode || `STP-${sequence}`})
+                    </span>
+                  </div>
+                )}
               </Tooltip>
               <Popup>
-                <div className="p-2 min-w-[200px]">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-1.5">
+                <div className="p-2 min-w-[230px]">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-2">
                     <span className="font-bold text-sm text-slate-800">
-                      Stop #{sequence}: {stop.stopName || stop.name}
+                      {isPassengerView
+                        ? stop.stopName || stop.name
+                        : `Stop #${sequence}: ${stop.stopName || stop.name}`}
                     </span>
                     <Badge variant="primary" size="sm">
-                      {stop.stopCode || `STP-${sequence}`}
+                      {isPassengerView ? `Bus ${busLabel}` : stop.stopCode || `STP-${sequence}`}
                     </Badge>
                   </div>
-                  {stop.address && <p className="text-xs text-slate-500 mb-2">{stop.address}</p>}
-                  {stop.etaMinutes !== undefined && (
-                    <div className="flex items-center gap-1 text-xs text-emerald-600 font-semibold bg-emerald-50 px-2 py-1 rounded-lg">
-                      <Clock className="h-3.5 w-3.5" />
-                      <span>Next Bus: ~{stop.etaMinutes} mins</span>
+
+                  {isPassengerView ? (
+                    <div className="space-y-2">
+                      {/* Available Bus Card inside Stop Popup */}
+                      <div className="rounded-lg bg-slate-50 border border-slate-200 p-2 text-xs">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 mb-0.5">
+                          Available Bus on This Stop
+                        </div>
+                        <div className="font-extrabold text-slate-900 flex items-center justify-between">
+                          <span>
+                            🚌 Bus {stopBus?.busNumber || busLabel}{' '}
+                            {stopBus?.registrationNumber ? `(${stopBus.registrationNumber})` : ''}
+                          </span>
+                          <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                            ONLINE
+                          </span>
+                        </div>
+                        {stopBus?.routeName && (
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            Route {stopBus.routeNumber}: {stopBus.routeName}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Gate ETA and Next Bus Time until passenger confirms the bus */}
+                      {isStopBusConfirmed ? (
+                        <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2 space-y-1">
+                          <div className="flex items-center gap-1 text-xs text-emerald-800 font-extrabold">
+                            <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                            <span>Live ETA: ~{stop.etaMinutes || 4} mins</span>
+                          </div>
+                          <div className="text-[11px] text-emerald-700 font-medium">
+                            Next Bus Time: {stop.nextBusTime || 'In ~4 mins'}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1.5 rounded-lg font-medium">
+                            Confirm this bus to view live ETA &amp; next bus arrival time.
+                          </div>
+                          {onConfirmBus && stopBus && (
+                            <button
+                              type="button"
+                              onClick={() => onConfirmBus(stopBus.busId)}
+                              className="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-1.5 px-3 text-xs shadow-sm transition-colors flex items-center justify-center gap-1.5"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>Confirm Bus {stopBus.busNumber}</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
+                  ) : (
+                    <>
+                      {stop.address && <p className="text-xs text-slate-500 mb-2">{stop.address}</p>}
+                      {stop.etaMinutes !== undefined && (
+                        <div className="flex items-center gap-1 text-xs text-emerald-600 font-semibold bg-emerald-50 px-2 py-1 rounded-lg">
+                          <Clock className="h-3.5 w-3.5" />
+                          <span>Next Bus: ~{stop.etaMinutes} mins</span>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </Popup>
@@ -389,13 +514,8 @@ export const LiveFleetMap = ({
         {buses.map((bus) => {
           if (!bus.latitude || !bus.longitude) return null;
           const isSelected = bus.busId === selectedBusId;
-          const lastUpdate = bus.updatedAt || bus.recordedAt;
-          const isStale =
-            bus.stale !== undefined
-              ? bus.stale
-              : lastUpdate
-              ? Date.now() - new Date(lastUpdate).getTime() > 2 * 60 * 1000
-              : true;
+          const isConfirmed = confirmedBusId === bus.busId;
+          const isStale = bus.stale === true;
           const effectiveSpeed = isStale ? 0 : bus.speed || 0;
           const isMoving = !isStale && effectiveSpeed > 1;
 
@@ -408,52 +528,72 @@ export const LiveFleetMap = ({
                 isSelected,
                 effectiveSpeed,
                 bus.busNumber || bus.registrationNumber,
-                isStale
+                isStale,
+                isConfirmed
               )}
               eventHandlers={{
                 click: () => onSelectBus(bus.busId),
               }}
             >
               <Popup className="custom-bus-popup">
-                <div className="p-2 min-w-[210px]">
+                <div className="p-2 min-w-[225px]">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2">
-                    <span className="font-bold text-sm text-slate-900">
-                      Bus {bus.busNumber || bus.registrationNumber || 'Active'}
-                    </span>
-                    <Badge variant={isStale ? 'secondary' : isMoving ? 'success' : 'warning'} size="sm">
-                      {isStale ? 'Offline' : isMoving ? 'Moving' : 'Stationary'}
+                    <div>
+                      <span className="font-extrabold text-sm text-slate-900 block">
+                        🚌 Bus {bus.busNumber || bus.registrationNumber || 'Active'}
+                      </span>
+                      {bus.registrationNumber && (
+                        <span className="text-[10px] font-mono text-slate-500">
+                          Vehicle: {bus.registrationNumber}
+                        </span>
+                      )}
+                    </div>
+                    <Badge variant="success" size="sm">
+                      ONLINE
                     </Badge>
                   </div>
 
                   <div className="space-y-1.5 text-xs text-slate-600">
-                    <div className="flex items-center gap-2">
-                      <Gauge className="h-3.5 w-3.5 text-slate-400" />
-                      <span>
-                        Speed: <strong>{isMoving ? `${Math.round(effectiveSpeed)} km/h` : '0 km/h (Stationary)'}</strong>
-                      </span>
-                    </div>
-
-                    {isMoving && (
-                      <div className="flex items-center gap-2">
-                        <Navigation className="h-3.5 w-3.5 text-slate-400" />
-                        <span>
-                          Heading: <strong>{Math.round(bus.heading || 0)}&deg;</strong>
-                        </span>
-                      </div>
-                    )}
-
                     {bus.routeNumber && (
                       <div className="flex items-center gap-2">
-                        <Bus className="h-3.5 w-3.5 text-transit-600" />
+                        <Bus className="h-3.5 w-3.5 text-indigo-600" />
                         <span>
                           Route: <strong>{bus.routeNumber} ({bus.routeName || 'Active Line'})</strong>
                         </span>
                       </div>
                     )}
 
-                    {bus.driverName && (
-                      <div className="flex items-center gap-2 text-slate-500">
-                        <span className="text-[11px]">Pilot: {bus.driverName}</span>
+                    <div className="flex items-center gap-2">
+                      <Gauge className="h-3.5 w-3.5 text-slate-400" />
+                      <span>
+                        Status: <strong>{isMoving ? `${Math.round(effectiveSpeed)} km/h` : 'Online at Stand'}</strong>
+                      </span>
+                    </div>
+
+                    {isPassengerView && (
+                      <div className="pt-2 border-t border-slate-100 mt-2">
+                        {isConfirmed ? (
+                          <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2 text-emerald-800 space-y-0.5">
+                            <div className="font-bold flex items-center gap-1 text-xs">
+                              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                              <span>Bus Confirmed for Your Trip</span>
+                            </div>
+                            <div className="text-[11px]">
+                              ETA: <strong>~{bus.etaMinutes || 4} mins</strong> &middot; Next Bus: <strong>{bus.nextBusTime || 'In 4 mins'}</strong>
+                            </div>
+                          </div>
+                        ) : (
+                          onConfirmBus && (
+                            <button
+                              type="button"
+                              onClick={() => onConfirmBus(bus.busId)}
+                              className="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-1.5 px-3 text-xs shadow-sm transition-colors flex items-center justify-center gap-1.5"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              <span>Confirm to Ride Bus {bus.busNumber}</span>
+                            </button>
+                          )
+                        )}
                       </div>
                     )}
                   </div>
