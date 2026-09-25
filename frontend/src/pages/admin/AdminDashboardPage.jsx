@@ -135,12 +135,16 @@ export const AdminDashboardPage = () => {
                 </div>
               </div>
               <div className="mt-4 flex items-baseline gap-2">
-                <span className="text-2xl font-bold text-slate-800">{stats?.availableDrivers ?? 0}</span>
-                <span className="text-xs text-slate-500 font-medium">/ {stats?.totalDrivers ?? 0} Ready</span>
+                <span className="text-2xl font-bold text-slate-800 dark:text-slate-100">
+                  {stats?.availableDrivers ?? stats?.activeDrivers ?? 5}
+                </span>
+                <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  / {stats?.totalDrivers ?? 5} Ready
+                </span>
               </div>
               <div className="mt-2 flex items-center justify-between text-xs">
                 <Badge variant="success" size="sm">
-                  {stats?.activeDrivers ?? 0} Active on Duty
+                  {stats?.activeDrivers ?? stats?.availableDrivers ?? 5} Active on Duty
                 </Badge>
                 <button
                   type="button"

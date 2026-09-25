@@ -209,6 +209,7 @@ public class RouteService {
         route.setDeleted(true);
         route.setDeletedAt(LocalDateTime.now());
         route.setStatus(RouteStatus.INACTIVE);
+        route.setRouteNumber("DEL-" + route.getId().toString().replace("-", "").substring(0, 12));
         routeRepository.save(route);
     }
 

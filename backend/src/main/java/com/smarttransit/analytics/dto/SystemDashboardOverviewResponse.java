@@ -15,6 +15,7 @@ public class SystemDashboardOverviewResponse {
     // Driver KPIs
     private long totalDrivers;
     private long activeDrivers;
+    private long availableDrivers;
 
     // Today's Trip KPIs
     private long todayScheduledTrips;
@@ -96,6 +97,14 @@ public class SystemDashboardOverviewResponse {
 
     public void setActiveDrivers(long activeDrivers) {
         this.activeDrivers = activeDrivers;
+    }
+
+    public long getAvailableDrivers() {
+        return availableDrivers;
+    }
+
+    public void setAvailableDrivers(long availableDrivers) {
+        this.availableDrivers = availableDrivers;
     }
 
     public long getTodayScheduledTrips() {

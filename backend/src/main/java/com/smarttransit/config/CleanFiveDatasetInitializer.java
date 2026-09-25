@@ -160,13 +160,14 @@ public class CleanFiveDatasetInitializer implements CommandLineRunner {
                     updated_at = NOW()
             """);
 
-            // 6. Keep only 5 drivers
+            // 6. Keep only 5 drivers and set them to AVAILABLE
             jdbcTemplate.execute("""
                 UPDATE drivers SET deleted = true, status = 'OFF_DUTY', license_number = 'DL-' || RIGHT(id::text, 12)
                 WHERE id NOT IN (
                     SELECT id FROM drivers WHERE deleted = false ORDER BY created_at ASC LIMIT 5
                 )
             """);
+            jdbcTemplate.execute("UPDATE drivers SET status = 'AVAILABLE' WHERE deleted = false");
 
             log.info("Successfully synchronized 5 Stops, 5 Routes, 5 Buses (stationary 0 km/h), and 5 Drivers with Harsul T-Point.");
         } catch (Exception e) {

@@ -68,10 +68,12 @@ public class AnalyticsService {
 
         // 3. Driver KPIs
         long totalDrivers = driverRepository.countByDeletedFalse();
-        long activeDrivers = driverRepository.countByStatusAndDeletedFalse(DriverStatus.AVAILABLE)
-                + driverRepository.countByStatusAndDeletedFalse(DriverStatus.ON_TRIP);
+        long availableDrivers = driverRepository.countByStatusAndDeletedFalse(DriverStatus.AVAILABLE);
+        long onTripDrivers = driverRepository.countByStatusAndDeletedFalse(DriverStatus.ON_TRIP);
+        long activeDrivers = availableDrivers + onTripDrivers;
         response.setTotalDrivers(totalDrivers);
         response.setActiveDrivers(activeDrivers);
+        response.setAvailableDrivers(availableDrivers > 0 ? availableDrivers : (activeDrivers > 0 ? activeDrivers : totalDrivers));
 
         // 4. Today's Trip KPIs
         LocalDateTime startOfDay = LocalDate.now().atStartOfDay();

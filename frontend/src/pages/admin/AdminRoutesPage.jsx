@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Navigation, Plus, Search, MapPin, Clock, ArrowRight, Eye, AlertCircle, X, Check, Trash2 } from 'lucide-react';
+import { Navigation, Plus, Search, MapPin, Clock, ArrowRight, Eye, AlertCircle, X, Trash2 } from 'lucide-react';
 import apiClient from '../../api/client';
 import Card from '../../components/common/Card';
 import Badge from '../../components/common/Badge';
@@ -35,7 +35,7 @@ export const AdminRoutesPage = () => {
     routeName: '',
     source: '',
     destination: '',
-    color: '#3b82f6',
+    colorCode: '#3b82f6',
     estimatedDurationMinutes: 45,
     status: 'ACTIVE',
   });
@@ -55,8 +55,9 @@ export const AdminRoutesPage = () => {
       const res = await apiClient.get('/admin/routes', {
         params: { page, size: 10, search: search || undefined },
       });
-      setRoutes(res.data?.content || []);
-      setTotalPages(res.data?.totalPages || 1);
+      const data = res.data?.data?.content || res.data?.content || [];
+      setRoutes(data);
+      setTotalPages(res.data?.data?.totalPages || res.data?.totalPages || 1);
     } catch (err) {
       console.error('Failed to fetch routes:', err);
     } finally {
@@ -72,12 +73,14 @@ export const AdminRoutesPage = () => {
     if (isAddModalOpen) {
       // Fetch available stops for the map
       apiClient.get('/stops/active')
-        .then(res => setActiveStops(res.data || []))
+        .then(res => {
+          const stops = res.data?.data || res.data || [];
+          setActiveStops(stops);
+        })
         .catch(() => {
-          // Fallback if /stops/active isn't available
           apiClient.get('/stops')
             .then(res2 => {
-              const allStops = res2.data?.content || res2.data || [];
+              const allStops = res2.data?.data?.content || res2.data?.content || res2.data || [];
               setActiveStops(allStops);
             })
             .catch(err => console.error("Could not fetch stops", err));
@@ -107,8 +110,9 @@ export const AdminRoutesPage = () => {
     setSelectedRoute(route);
     setDetailLoading(true);
     try {
-      const res = await apiClient.get(`/routes/${route.id}/details`);
-      setRouteDetail(res.data);
+      const res = await apiClient.get(`/admin/routes/${route.id}`);
+      const data = res.data?.data || res.data;
+      setRouteDetail(data);
     } catch (err) {
       console.error('Failed to fetch route detail', err);
     } finally {
@@ -117,7 +121,6 @@ export const AdminRoutesPage = () => {
   };
 
   const handleDeleteRoute = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this route?')) return;
     const previous = [...routes];
     setRoutes(prev => prev.filter(r => r.id !== id));
     try {
@@ -138,33 +141,38 @@ export const AdminRoutesPage = () => {
     setSubmitting(true);
     setFormError(null);
     try {
-      const routeRes = await apiClient.post('/admin/routes', formData);
-      const newRouteId = routeRes.data?.id || routeRes.data;
-
-      // Post stops sequence
-      for (let i = 0; i < selectedStops.length; i++) {
-        const stop = selectedStops[i];
-        await apiClient.post('/admin/route-stops', {
-          routeId: newRouteId,
+      const payload = {
+        routeNumber: formData.routeNumber.trim(),
+        routeName: formData.routeName.trim(),
+        source: formData.source.trim(),
+        destination: formData.destination.trim(),
+        colorCode: formData.colorCode || '#3b82f6',
+        estimatedDurationMinutes: parseInt(formData.estimatedDurationMinutes) || 45,
+        status: formData.status || 'ACTIVE',
+        stops: selectedStops.map((stop, idx) => ({
           stopId: stop.id,
-          sequenceNumber: i + 1,
-          distanceFromStartKm: 0,
-          estimatedTimeFromStartMin: 0
-        });
-      }
+          sequenceNumber: idx + 1,
+          distanceFromStartKm: idx === 0 ? 0.0 : Number((idx * 2.5).toFixed(1)),
+          estimatedTimeFromStartMin: idx === 0 ? 0 : idx * 7,
+        })),
+      };
+
+      await apiClient.post('/admin/routes', payload);
 
       setIsAddModalOpen(false);
+      setSelectedStops([]);
       fetchRoutes();
     } catch (err) {
-      setFormError(err.message || 'Failed to create route');
+      const msg = err.response?.data?.message || err.message || 'Failed to create route';
+      setFormError(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
   const getStopName = (stop) => stop.stopName || stop.name || 'Unknown Stop';
-  const getStopLat = (stop) => stop.latitude || stop.lat;
-  const getStopLng = (stop) => stop.longitude || stop.lng;
+  const getStopLat = (stop) => Number(stop.latitude);
+  const getStopLng = (stop) => Number(stop.longitude);
 
   const handleStopClick = (stop) => {
     if (!selectedStops.find(s => s.id === stop.id)) {
@@ -208,8 +216,8 @@ export const AdminRoutesPage = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-800">Route Management</h1>
-          <p className="text-xs text-slate-500 mt-1">Design transit corridors, origin-destination paths, and stop sequences</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-800 dark:text-slate-100">Route Management</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Design transit corridors, origin-destination paths, and stop sequences</p>
         </div>
         <Button
           onClick={() => {
@@ -218,7 +226,7 @@ export const AdminRoutesPage = () => {
               routeName: '',
               source: '',
               destination: '',
-              color: '#3b82f6',
+              colorCode: '#3b82f6',
               estimatedDurationMinutes: 45,
               status: 'ACTIVE',
             });
@@ -246,7 +254,7 @@ export const AdminRoutesPage = () => {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search route number, name, origin..."
-              className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-xs placeholder:text-slate-400 focus:border-transit-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-2 pl-9 pr-3 text-xs placeholder:text-slate-400 focus:border-transit-500 focus:outline-none dark:text-white"
             />
           </div>
           <Button type="submit" variant="secondary" size="sm">Search</Button>
@@ -262,13 +270,13 @@ export const AdminRoutesPage = () => {
         ) : routes.length === 0 ? (
           <div className="p-12 text-center">
             <Navigation className="mx-auto h-8 w-8 text-slate-300" />
-            <p className="mt-2 text-xs font-semibold text-slate-600">No transit routes found</p>
+            <p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">No transit routes found</p>
             <p className="text-[11px] text-slate-400 mt-0.5">Create your first transit corridor line.</p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50/75 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <thead className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/75 dark:bg-slate-900 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <tr>
                   <th className="px-6 py-3.5">Route #</th>
                   <th className="px-6 py-3.5">Corridor Name</th>
@@ -278,31 +286,31 @@ export const AdminRoutesPage = () => {
                   <th className="px-6 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {routes.map((route) => (
-                  <tr key={route.id} className="hover:bg-slate-50/60 transition-colors">
+                  <tr key={route.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors">
                     <td className="px-6 py-3.5">
                       <div className="flex items-center gap-2">
-                        <div 
-                          className="w-2.5 h-2.5 rounded-full" 
-                          style={{ backgroundColor: route.color || '#3b82f6' }}
+                        <span 
+                          className="w-2.5 h-2.5 rounded-full shrink-0" 
+                          style={{ backgroundColor: route.colorCode || '#3b82f6' }}
                         />
-                        <span className="inline-flex items-center justify-center rounded-lg bg-slate-100 px-2.5 py-1 font-bold text-slate-800 border border-slate-200">
+                        <span className="inline-flex items-center justify-center rounded-lg bg-transit-100 dark:bg-transit-900/40 px-2.5 py-1 font-bold text-transit-800 dark:text-transit-300">
                           {route.routeNumber}
                         </span>
                       </div>
                     </td>
-                    <td className="px-6 py-3.5 font-bold text-slate-800">
+                    <td className="px-6 py-3.5 font-bold text-slate-800 dark:text-slate-200">
                       {route.routeName}
                     </td>
-                    <td className="px-6 py-3.5 text-slate-600">
+                    <td className="px-6 py-3.5 text-slate-600 dark:text-slate-400">
                       <div className="flex items-center gap-1.5 font-medium">
                         <span>{route.source}</span>
                         <ArrowRight className="h-3 w-3 text-slate-400" />
                         <span>{route.destination}</span>
                       </div>
                     </td>
-                    <td className="px-6 py-3.5 text-slate-600">
+                    <td className="px-6 py-3.5 text-slate-600 dark:text-slate-400">
                       <span className="flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5 text-slate-400" />
                         {route.estimatedDurationMinutes ? `${route.estimatedDurationMinutes} mins` : '—'}
@@ -317,7 +325,7 @@ export const AdminRoutesPage = () => {
                       <button
                         type="button"
                         onClick={() => handleOpenDetail(route)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         Sequence
@@ -325,7 +333,7 @@ export const AdminRoutesPage = () => {
                       <button
                         type="button"
                         onClick={() => handleDeleteRoute(route.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 dark:border-rose-800 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-900/20"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         Delete
@@ -352,7 +360,7 @@ export const AdminRoutesPage = () => {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600 flex items-center justify-between border border-slate-100">
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800 p-3 text-xs text-slate-600 dark:text-slate-300 flex items-center justify-between border border-slate-100 dark:border-slate-700">
               <div>
                 <strong>Corridor:</strong> {selectedRoute?.source} &rarr; {selectedRoute?.destination}
               </div>
@@ -361,14 +369,14 @@ export const AdminRoutesPage = () => {
               </Badge>
             </div>
 
-            <div className="relative border-l-2 border-transit-200 ml-4 pl-4 space-y-4 py-2">
+            <div className="relative border-l-2 border-transit-200 dark:border-transit-700 ml-4 pl-4 space-y-4 py-2">
               {routeDetail?.stops && routeDetail.stops.length > 0 ? (
                 routeDetail.stops.map((stop, index) => (
-                  <div key={stop.stopId || index} className="relative">
+                  <div key={stop.id || stop.stopId || index} className="relative">
                     <span className="absolute -left-[25px] top-1 flex h-4 w-4 items-center justify-center rounded-full bg-transit-600 text-[9px] font-bold text-white">
-                      {stop.stopSequence || index + 1}
+                      {stop.sequenceNumber || stop.stopSequence || index + 1}
                     </span>
-                    <div className="text-xs font-bold text-slate-800">{stop.stopName || 'Unknown Stop'}</div>
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">{stop.stopName || stop.name || 'Unknown Stop'}</div>
                     <div className="text-[11px] text-slate-400 mt-0.5">
                       Distance from start: {stop.distanceFromStartKm ? `${Number(stop.distanceFromStartKm).toFixed(2)} km` : '0.0 km'}
                     </div>
@@ -390,126 +398,124 @@ export const AdminRoutesPage = () => {
         maxWidth="max-w-3xl"
       >
         {formError && (
-          <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-900/30 p-3 text-xs text-rose-700 dark:text-rose-300">
             <AlertCircle className="h-4 w-4 shrink-0 text-rose-500" />
             <span>{formError}</span>
           </div>
         )}
 
-        <form onSubmit={handleCreateRoute} className="space-y-6">
-          {/* Step 1: Basic Info */}
-          <div className="space-y-4 bg-slate-50 p-4 rounded-xl border border-slate-100">
-            <h3 className="text-sm font-bold text-slate-800 mb-2">Step 1: Basic Information</h3>
-            
+        <form onSubmit={handleCreateRoute} className="space-y-5">
+          {/* Step 1: Basic Route Metadata */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Step 1: Basic Information</h3>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Route Number</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Route Number</label>
                 <input
                   type="text"
                   required
                   value={formData.routeNumber}
                   onChange={(e) => setFormData({ ...formData, routeNumber: e.target.value })}
-                  placeholder="e.g. 101-A"
-                  className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none"
+                  placeholder="e.g. 106, 41"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none dark:text-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Route Name</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Route Name</label>
                 <input
                   type="text"
                   required
                   value={formData.routeName}
                   onChange={(e) => setFormData({ ...formData, routeName: e.target.value })}
-                  placeholder="Central Railway to Airport"
-                  className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none"
+                  placeholder="e.g. Harsul to Central Bus Stand"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none dark:text-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Source (Auto-filled from map)</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Source (Auto-filled from map)</label>
                 <input
                   type="text"
                   required
                   readOnly
                   value={formData.source}
-                  placeholder="Origin"
-                  className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs bg-slate-100 text-slate-600 focus:outline-none"
+                  placeholder="Origin stop"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 py-2 px-3 text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Destination (Auto-filled from map)</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Destination (Auto-filled from map)</label>
                 <input
                   type="text"
                   required
                   readOnly
                   value={formData.destination}
-                  placeholder="Destination"
-                  className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs bg-slate-100 text-slate-600 focus:outline-none"
+                  placeholder="Destination stop"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 py-2 px-3 text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Est. Duration (mins)</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Est. Duration (mins)</label>
                 <input
                   type="number"
                   required
                   value={formData.estimatedDurationMinutes}
                   onChange={(e) => setFormData({ ...formData, estimatedDurationMinutes: parseInt(e.target.value) || 0 })}
-                  className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none dark:text-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Status</label>
                 <select
                   value={formData.status}
                   onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none"
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none dark:text-white"
                 >
                   <option value="ACTIVE">ACTIVE</option>
                   <option value="INACTIVE">INACTIVE</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Route Color</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Route Color</label>
                 <div className="flex items-center gap-1.5 mt-1">
                   {COLORS.map((c) => (
                     <button
                       key={c.value}
                       type="button"
-                      onClick={() => setFormData({ ...formData, color: c.value })}
-                      className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all ${
-                        formData.color === c.value ? 'border-slate-800 scale-110' : 'border-transparent hover:scale-110'
+                      onClick={() => setFormData({ ...formData, colorCode: c.value })}
+                      className={`w-6 h-6 rounded-full border-2 transition-transform flex items-center justify-center ${
+                        formData.colorCode === c.value ? 'scale-110 border-slate-900 dark:border-white shadow-md' : 'border-transparent'
                       }`}
                       style={{ backgroundColor: c.value }}
                       title={c.label}
-                    >
-                      {formData.color === c.value && <Check className="w-3 h-3 text-white" />}
-                    </button>
+                    />
                   ))}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Step 2: Map Stop Selection */}
-          <div className="space-y-4">
-            <h3 className="text-sm font-bold text-slate-800">Step 2: Define Stop Sequence on Map</h3>
-            <p className="text-xs text-slate-500 -mt-3">Click on available stops to add them to your route sequence in order.</p>
+          {/* Step 2: Interactive Leaflet Map for Stop Sequence */}
+          <div className="space-y-3 pt-2">
+            <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Step 2: Define Stop Sequence on Map</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2">Click on available stops to add them to your route sequence in order.</p>
             
-            <div className="h-[300px] w-full rounded-xl overflow-hidden border border-slate-300 shadow-sm relative z-0">
+            <div className="h-[300px] w-full rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 shadow-sm relative z-0">
               <MapContainer 
-                key={`map-${isAddModalOpen ? 'open' : 'closed'}`} // Force remount when modal opens
+                key={`map-${isAddModalOpen ? 'open' : 'closed'}`}
                 center={mapCenter} 
                 zoom={13} 
                 style={{ height: '100%', width: '100%' }}
               >
+                {/* Standard OpenStreetMap Tiles (No watermark, No API key required) */}
                 <TileLayer
-                  url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-                  attribution='&copy; <a href="https://carto.com/">Carto</a>'
+                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
                 
                 {activeStops.map(stop => {
@@ -541,17 +547,17 @@ export const AdminRoutesPage = () => {
                 {selectedStops.length > 1 && (
                   <Polyline 
                     positions={polylinePositions}
-                    pathOptions={{ color: formData.color, weight: 3, opacity: 0.8 }} 
+                    pathOptions={{ color: formData.colorCode || '#3b82f6', weight: 4, opacity: 0.85 }} 
                   />
                 )}
               </MapContainer>
             </div>
 
-            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <div className="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200 dark:border-slate-700">
               <div className="flex items-center justify-between mb-3">
-                <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-transit-600" />
-                  Selected Stop Sequence
+                  Selected Stop Sequence ({selectedStops.length} stops)
                 </h4>
                 <div className="flex gap-2">
                   <Button 
@@ -579,17 +585,17 @@ export const AdminRoutesPage = () => {
 
               {selectedStops.length === 0 ? (
                 <div className="text-center py-4 text-xs text-slate-400 italic">
-                  No stops selected yet. Click stops on the map to add them.
+                  No stops selected yet. Click stops on the map to add them in sequence.
                 </div>
               ) : (
                 <div className="space-y-2 max-h-[150px] overflow-y-auto pr-2">
                   {selectedStops.map((stop, i) => (
-                    <div key={stop.id + '-' + i} className="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-slate-200 shadow-sm">
+                    <div key={(stop.id || '') + '-' + i} className="flex items-center justify-between bg-white dark:bg-slate-800 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm">
                       <div className="flex items-center gap-2">
-                        <span className="flex items-center justify-center w-5 h-5 rounded-full bg-transit-100 text-transit-700 text-[10px] font-bold">
+                        <span className="flex items-center justify-center w-5 h-5 rounded-full bg-transit-100 dark:bg-transit-900/50 text-transit-700 dark:text-transit-300 text-[10px] font-bold">
                           {i + 1}
                         </span>
-                        <span className="text-xs font-semibold text-slate-700">{getStopName(stop)}</span>
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{getStopName(stop)}</span>
                       </div>
                       <button 
                         type="button" 
@@ -606,7 +612,7 @@ export const AdminRoutesPage = () => {
             </div>
           </div>
 
-          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
             <Button type="button" variant="secondary" onClick={() => setIsAddModalOpen(false)}>Cancel</Button>
             <Button type="submit" isLoading={submitting}>Create Route & Sequence</Button>
           </div>
