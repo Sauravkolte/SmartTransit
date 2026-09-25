@@ -37,6 +37,7 @@ public class StopService {
     @Transactional(readOnly = true)
     public List<StopResponse> getActiveStops() {
         return stopRepository.findByStatusAndDeletedFalse(StopStatus.ACTIVE).stream()
+                .filter(s -> s.getStopCode() == null || (!s.getStopCode().startsWith("STP-17") && !s.getStopCode().toUpperCase().contains("TEST")))
                 .map(StopResponse::fromEntity)
                 .collect(Collectors.toList());
     }
@@ -56,6 +57,7 @@ public class StopService {
     @Transactional(readOnly = true)
     public List<StopResponse> getNearbyStops(double lat, double lon, double radiusKm) {
         return stopRepository.findNearbyStops(lat, lon, radiusKm).stream()
+                .filter(s -> s.getStopCode() == null || (!s.getStopCode().startsWith("STP-17") && !s.getStopCode().toUpperCase().contains("TEST")))
                 .map(StopResponse::fromEntity)
                 .collect(Collectors.toList());
     }

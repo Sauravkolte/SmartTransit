@@ -46,6 +46,12 @@ public class RouteService {
     @Transactional(readOnly = true)
     public List<RouteResponse> getActiveRoutes() {
         return routeRepository.findByStatusAndDeletedFalse(RouteStatus.ACTIVE).stream()
+                .filter(r -> r.getRouteNumber() != null
+                        && !r.getRouteNumber().startsWith("R-17")
+                        && !r.getRouteNumber().startsWith("RT-17")
+                        && !r.getRouteNumber().toUpperCase().contains("TEST")
+                        && !r.getRouteNumber().equals("150")
+                        && !r.getRouteNumber().equals("301"))
                 .map(RouteResponse::fromEntity)
                 .collect(Collectors.toList());
     }

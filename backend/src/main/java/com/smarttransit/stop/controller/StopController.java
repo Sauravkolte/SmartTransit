@@ -55,4 +55,11 @@ public class StopController {
         List<RouteResponse> response = routeService.getRoutesByStop(id);
         return ApiResponse.success("Routes passing through stop retrieved", response);
     }
+
+    @PostMapping
+    @Operation(summary = "Mark and create a new bus stop on the map", description = "Creates a new bus stop at the exact latitude and longitude clicked on the map")
+    public ApiResponse<StopResponse> createStopFromMap(@jakarta.validation.Valid @RequestBody com.smarttransit.stop.dto.CreateStopRequest request) {
+        StopResponse response = stopService.createStop(request);
+        return ApiResponse.success("New bus stop marked and saved on map", response);
+    }
 }

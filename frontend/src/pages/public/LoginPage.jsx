@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import useAuthStore from '../../store/useAuthStore';
 import Button from '../../components/common/Button';
-import { Bus, Mail, Lock, Shield, User, Navigation, Info, ArrowRight } from 'lucide-react';
+import { Bus, Mail, Lock, Shield, User, Navigation, Info, ArrowRight, Eye, EyeOff } from 'lucide-react';
 
 const LoginPage = () => {
   const [email, setEmail] = useState('passenger@smarttransit.com');
   const [password, setPassword] = useState('Passenger@123');
+  const [showPassword, setShowPassword] = useState(false);
   const [activeTab, setActiveTab] = useState('passenger'); // admin, driver, passenger
   const { login, isLoading, error, clearError } = useAuthStore();
   const navigate = useNavigate();
@@ -223,13 +224,21 @@ const LoginPage = () => {
                 </div>
                 <input
                   id="password"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="block w-full pl-10 pr-3 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-transit-500 focus:border-transit-500 sm:text-sm transition-colors"
+                  className="block w-full pl-10 pr-11 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-transit-500 focus:border-transit-500 sm:text-sm transition-colors"
                   placeholder="Enter your password"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 focus:outline-none"
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
               </div>
             </div>
 

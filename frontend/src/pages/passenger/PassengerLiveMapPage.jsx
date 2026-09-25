@@ -48,9 +48,59 @@ export const PassengerLiveMapPage = () => {
   const [selectedBusId, setSelectedBusId] = useState(null);
   const [selectedStop, setSelectedStop] = useState(null);
 
+  // Interactive Mark New Bus Stop on Map state
+  const [isMarkingStop, setIsMarkingStop] = useState(false);
+  const [draftStop, setDraftStop] = useState(null);
+  const [newStopName, setNewStopName] = useState('');
+  const [newStopCode, setNewStopCode] = useState('');
+  const [savingStop, setSavingStop] = useState(false);
+
   const watchIdRef = useRef(null);
   const { buses, isConnected, updateBatchBusLocations } = useTrackingStore();
   const activeBuses = useMemo(() => Object.values(buses), [buses]);
+
+  const handleMapClickToMarkStop = ({ latitude, longitude }) => {
+    if (!isMarkingStop) return;
+    setDraftStop({ latitude, longitude });
+    if (!newStopCode) {
+      setNewStopCode(`STP-${Math.floor(100 + Math.random() * 900)}`);
+    }
+  };
+
+  const handleSaveNewStopFromMap = async (e) => {
+    e.preventDefault();
+    if (!draftStop || !newStopName.trim()) return;
+    setSavingStop(true);
+    try {
+      const payload = {
+        stopName: newStopName.trim(),
+        stopCode: newStopCode.trim() || `STP-${Math.floor(100 + Math.random() * 900)}`,
+        latitude: draftStop.latitude,
+        longitude: draftStop.longitude,
+        address: 'Marked on Live Map',
+        status: 'ACTIVE',
+      };
+      const res = await apiClient.post('/stops', payload);
+      const saved = res.data?.data || res.data || payload;
+      const newStopObj = {
+        ...saved,
+        id: saved.id || `stop-${Date.now()}`,
+        sequenceNumber: (routeStops.length || allStops.length) + 1,
+      };
+      setAllStops((prev) => [...prev, newStopObj]);
+      if (selectedRouteId) {
+        setRouteStops((prev) => [...prev, newStopObj]);
+      }
+      setDraftStop(null);
+      setNewStopName('');
+      setNewStopCode('');
+      setIsMarkingStop(false);
+    } catch (err) {
+      alert(err?.message || 'Could not save new bus stop');
+    } finally {
+      setSavingStop(false);
+    }
+  };
 
   // 1. Initial Load: Fetch active routes, all bus stops, and fleet locations
   useEffect(() => {
@@ -330,6 +380,22 @@ export const PassengerLiveMapPage = () => {
               </button>
             )}
 
+            <button
+              type="button"
+              onClick={() => {
+                setIsMarkingStop(!isMarkingStop);
+                setDraftStop(null);
+              }}
+              className={`rounded-xl px-3 py-2 text-xs font-bold border transition-all flex items-center gap-1.5 ${
+                isMarkingStop
+                  ? 'bg-rose-600 text-white border-rose-600 shadow-md'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
+              }`}
+            >
+              <MapPin className="h-3.5 w-3.5 text-rose-500" />
+              <span>{isMarkingStop ? 'Cancel Pin' : 'Mark Stop on Map'}</span>
+            </button>
+
             <Button
               size="sm"
               variant="primary"
@@ -342,6 +408,49 @@ export const PassengerLiveMapPage = () => {
           </div>
         </div>
       </div>
+
+      {/* Floating Banner when Marking a New Bus Stop on the Map */}
+      {isMarkingStop && (
+        <form
+          onSubmit={handleSaveNewStopFromMap}
+          className="bg-rose-50 border-b border-rose-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 z-20"
+        >
+          <div className="flex items-center gap-2 text-xs font-bold text-rose-800">
+            <MapPin className="h-4 w-4 text-rose-600" />
+            <span>
+              {draftStop
+                ? `Selected Pin: (${draftStop.latitude}, ${draftStop.longitude})`
+                : 'Click any exact street location on the map below to place a new Bus Stop pin'}
+            </span>
+          </div>
+          {draftStop && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                required
+                value={newStopName}
+                onChange={(e) => setNewStopName(e.target.value)}
+                placeholder="Stop Name (e.g. Seven Hills)"
+                className="rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none"
+              />
+              <input
+                type="text"
+                value={newStopCode}
+                onChange={(e) => setNewStopCode(e.target.value)}
+                placeholder="Code"
+                className="w-24 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={savingStop}
+                className="rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold px-3 py-1.5 text-xs shadow-sm"
+              >
+                {savingStop ? 'Saving...' : 'Save Stop Here'}
+              </button>
+            </div>
+          )}
+        </form>
+      )}
 
       {error && (
         <div className="bg-rose-50 border-b border-rose-200 text-rose-700 px-4 py-2 text-xs flex items-center gap-2 z-20">
@@ -432,6 +541,9 @@ export const PassengerLiveMapPage = () => {
           <LiveFleetMap
             buses={activeBuses}
             stops={showNearMe && nearestStops.length > 0 ? nearestStops : stopsWithEta}
+            showRoutePath={Boolean(selectedRouteId) && !showNearMe}
+            onMapClick={isMarkingStop ? handleMapClickToMarkStop : null}
+            draftStopLocation={draftStop}
             userLocation={userLocation}
             selectedBusId={selectedBusId}
             selectedStopId={selectedStop?.id}
