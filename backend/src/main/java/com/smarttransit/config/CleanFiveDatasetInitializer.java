@@ -1,7 +1,7 @@
 package com.smarttransit.config;
 
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,11 +15,16 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Component
 @Order(100)
-@RequiredArgsConstructor
-@Slf4j
 public class CleanFiveDatasetInitializer implements CommandLineRunner {
 
+    private static final Logger log = LoggerFactory.getLogger(CleanFiveDatasetInitializer.class);
+
     private final JdbcTemplate jdbcTemplate;
+
+    public CleanFiveDatasetInitializer(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
 
     @Override
     @Transactional
