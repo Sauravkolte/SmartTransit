@@ -96,7 +96,7 @@ public class DriverService {
         user.setName(request.getName());
         user.setEmail(request.getEmail());
         user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
-        user.setPhone(request.getPhone());
+        user.setPhone((request.getPhone() != null && !request.getPhone().isBlank()) ? request.getPhone().trim() : null);
         user.setStatus(UserStatus.ACTIVE);
         user.setEmailVerified(true);
         user.setRoles(Collections.singleton(driverRole));
@@ -202,6 +202,13 @@ public class DriverService {
             driver.setAssignedBus(bus);
         }
         return DriverResponse.fromEntity(driverRepository.save(driver));
+    }
+
+    @Transactional
+    public DriverResponse assignBusByUserId(UUID userId, UUID busId) {
+        Driver driver = driverRepository.findByUserIdAndDeletedFalse(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Driver", "userId", userId));
+        return assignBus(driver.getId(), busId);
     }
 
     @Transactional

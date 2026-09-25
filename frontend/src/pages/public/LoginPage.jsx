@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import useAuthStore from '../../store/useAuthStore';
 import Button from '../../components/common/Button';
-import { Bus, Mail, Lock, Shield, User, Navigation, Info, ArrowRight } from 'lucide-react';
+import { Bus, Mail, Lock, Shield, User, Navigation, Info, ArrowRight, Eye, EyeOff } from 'lucide-react';
 
 const LoginPage = () => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('passenger@smarttransit.com');
+  const [password, setPassword] = useState('Passenger@123');
+  const [showPassword, setShowPassword] = useState(false);
   const [activeTab, setActiveTab] = useState('passenger'); // admin, driver, passenger
   const { login, isLoading, error, clearError } = useAuthStore();
   const navigate = useNavigate();
@@ -22,37 +23,39 @@ const LoginPage = () => {
     clearError();
   }, [activeTab, clearError]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const performLogin = async (targetEmail, targetPassword) => {
     try {
-      const data = await login(email, password);
-      
-      if (data?.user) {
-        const roles = data.user.roles || [];
-        const roleNames = roles.map(r => typeof r === 'string' ? r : r.name);
-        const isAdmin = roleNames.includes('ROLE_ADMIN') || roleNames.includes('ROLE_SUPER_ADMIN');
-        const isDriver = roleNames.includes('ROLE_DRIVER');
-        
-        if (from) {
-          navigate(from, { replace: true });
-        } else if (isAdmin) {
-          navigate('/admin/dashboard', { replace: true });
-        } else if (isDriver) {
-          navigate('/driver', { replace: true });
-        } else {
-          navigate('/', { replace: true });
-        }
+      const data = await login(targetEmail, targetPassword);
+      const roles = data?.roles || data?.user?.roles || [];
+      const roleNames = roles.map((r) => (typeof r === 'string' ? r : r.name));
+      const isAdmin = roleNames.includes('ROLE_ADMIN') || roleNames.includes('ROLE_SUPER_ADMIN');
+      const isDriver = roleNames.includes('ROLE_DRIVER');
+
+      if (from) {
+        navigate(from, { replace: true });
+      } else if (isAdmin) {
+        navigate('/admin/dashboard', { replace: true });
+      } else if (isDriver) {
+        navigate('/driver', { replace: true });
+      } else {
+        navigate('/', { replace: true });
       }
     } catch (err) {
       console.error('Login failed:', err);
     }
   };
 
-  const handleDemoClick = (role, demoEmail, demoPassword) => {
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    await performLogin(email, password);
+  };
+
+  const handleDemoClick = async (role, demoEmail, demoPassword) => {
     setEmail(demoEmail);
     setPassword(demoPassword);
     setActiveTab(role);
     clearError();
+    await performLogin(demoEmail, demoPassword);
   };
 
   const getAccentColor = () => {
@@ -131,7 +134,11 @@ const LoginPage = () => {
           <div className="flex p-1 bg-slate-100 rounded-xl mb-8">
             <button
               type="button"
-              onClick={() => setActiveTab('passenger')}
+              onClick={() => {
+                setActiveTab('passenger');
+                setEmail('passenger@smarttransit.com');
+                setPassword('Passenger@123');
+              }}
               className={`flex-1 py-2.5 text-sm font-medium rounded-lg flex items-center justify-center gap-2 transition-all duration-200 ${
                 activeTab === 'passenger' 
                   ? 'bg-white text-transit-700 shadow-sm' 
@@ -142,7 +149,11 @@ const LoginPage = () => {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('driver')}
+              onClick={() => {
+                setActiveTab('driver');
+                setEmail('driver@smarttransit.com');
+                setPassword('Driver@123');
+              }}
               className={`flex-1 py-2.5 text-sm font-medium rounded-lg flex items-center justify-center gap-2 transition-all duration-200 ${
                 activeTab === 'driver' 
                   ? 'bg-white text-amber-700 shadow-sm' 
@@ -153,7 +164,11 @@ const LoginPage = () => {
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('admin')}
+              onClick={() => {
+                setActiveTab('admin');
+                setEmail('admin@smarttransit.com');
+                setPassword('Admin@123');
+              }}
               className={`flex-1 py-2.5 text-sm font-medium rounded-lg flex items-center justify-center gap-2 transition-all duration-200 ${
                 activeTab === 'admin' 
                   ? 'bg-white text-purple-700 shadow-sm' 
@@ -209,13 +224,21 @@ const LoginPage = () => {
                 </div>
                 <input
                   id="password"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="block w-full pl-10 pr-3 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-transit-500 focus:border-transit-500 sm:text-sm transition-colors"
+                  className="block w-full pl-10 pr-11 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-transit-500 focus:border-transit-500 sm:text-sm transition-colors"
                   placeholder="Enter your password"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-600 focus:outline-none"
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
               </div>
             </div>
 

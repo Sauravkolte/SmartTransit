@@ -16,8 +16,8 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/driver/alerts")
-@PreAuthorize("hasAnyRole('DRIVER', 'ADMIN')")
-@Tag(name = "Driver Emergency Alerts", description = "Endpoints for driver mobile application to trigger emergency SOS alerts and view report history")
+@PreAuthorize("isAuthenticated()")
+@Tag(name = "Emergency Alerts", description = "Endpoints to trigger emergency SOS alerts and view report history")
 public class DriverAlertController {
 
     private final AlertService alertService;

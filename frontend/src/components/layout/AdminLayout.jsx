@@ -8,25 +8,18 @@ export const AdminLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
-    // Automatically connect to real-time STOMP tracking broker on layout mount
     websocketService.connect();
-
     return () => {
-      // Disconnect on unmount
       websocketService.disconnect();
     };
   }, []);
 
   return (
-    <div className="flex h-screen bg-slate-50 overflow-hidden">
-      {/* Sidebar navigation */}
+    <div className="flex h-screen bg-slate-50 dark:bg-slate-950 overflow-hidden">
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-
-      {/* Main Content Area */}
       <div className="flex flex-1 flex-col overflow-hidden">
         <Navbar onToggleSidebar={() => setSidebarOpen(true)} />
-
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-slate-50 dark:bg-slate-950">
           <div className="mx-auto max-w-7xl">
             <Outlet />
           </div>

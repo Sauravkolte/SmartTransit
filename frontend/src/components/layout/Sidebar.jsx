@@ -7,11 +7,9 @@ import {
   Users,
   Navigation,
   Signpost,
-  CalendarDays,
   Wrench,
   AlertTriangle,
   BarChart3,
-  Settings,
   X,
   ShieldCheck,
   Globe,
@@ -25,11 +23,9 @@ const navItems = [
   { to: '/admin/drivers', label: 'Driver Roster', icon: Users },
   { to: '/admin/routes', label: 'Transit Routes', icon: Navigation },
   { to: '/admin/stops', label: 'Bus Stops & Stations', icon: Signpost },
-  { to: '/admin/trips', label: 'Trips & Schedules', icon: CalendarDays },
   { to: '/admin/maintenance', label: 'Fleet Maintenance', icon: Wrench },
   { to: '/admin/alerts', label: 'Emergency Center', icon: AlertTriangle },
   { to: '/admin/reports', label: 'Analytics & Reports', icon: BarChart3 },
-  { to: '/admin/settings', label: 'Settings & Audits', icon: Settings },
 ];
 
 export const Sidebar = ({ isOpen, onClose }) => {

@@ -1,41 +1,69 @@
-import React, { useEffect } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline, Circle, useMap } from 'react-leaflet';
+import React, { useEffect, useState, useRef } from 'react';
+import {
+  MapContainer,
+  TileLayer,
+  Marker,
+  Popup,
+  Tooltip,
+  Polyline,
+  Circle,
+  useMap,
+  useMapEvents,
+} from 'react-leaflet';
 import L from 'leaflet';
-import { Bus, Navigation, Gauge, Clock, MapPin, Compass } from 'lucide-react';
+import { Bus, Navigation, Gauge, Clock, MapPin, Compass, PlusCircle } from 'lucide-react';
 import Badge from '../common/Badge';
 
-// Helper component to auto-pan the map when selected bus or user coordinates update
-const MapController = ({ selectedBus, userLocation, center, fitCoordinates }) => {
+// Cache OSRM street geometries by coordinate key to avoid redundant network calls
+const osrmRouteCache = new Map();
+
+// Helper component to handle map panning and route bounds without resetting on every GPS tick
+const MapController = ({ selectedBus, stopsKey, fitCoordinates, followSelectedBus }) => {
   const map = useMap();
+  const lastStopsKeyRef = useRef('');
 
+  // Pan smoothly when following a moving bus
   useEffect(() => {
-    if (selectedBus && selectedBus.latitude && selectedBus.longitude) {
-      map.panTo([selectedBus.latitude, selectedBus.longitude], { animate: true, duration: 1 });
+    if (selectedBus && selectedBus.latitude && selectedBus.longitude && followSelectedBus) {
+      map.panTo([selectedBus.latitude, selectedBus.longitude], { animate: true, duration: 0.8 });
     }
-  }, [selectedBus, map]);
+  }, [selectedBus?.latitude, selectedBus?.longitude, followSelectedBus, map]);
 
+  // Only fit bounds when the route/stops selection actually changes
   useEffect(() => {
-    if (fitCoordinates && fitCoordinates.length > 0) {
+    if (stopsKey && stopsKey !== lastStopsKeyRef.current && fitCoordinates && fitCoordinates.length > 1) {
+      lastStopsKeyRef.current = stopsKey;
       try {
         const bounds = L.latLngBounds(fitCoordinates);
-        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
+        map.fitBounds(bounds, { padding: [45, 45], maxZoom: 15 });
       } catch (e) {
-        // fallback
+        // ignore bounds error
       }
-    } else if (userLocation) {
-      map.setView(userLocation, 14, { animate: true });
-    } else if (center) {
-      map.setView(center, 13);
     }
-  }, [center, userLocation, fitCoordinates, map]);
+  }, [stopsKey, fitCoordinates, map]);
 
+  return null;
+};
+
+// Component to capture exact map clicks for marking a new Bus Stop
+const MapClickHandler = ({ onMapClick }) => {
+  useMapEvents({
+    click(e) {
+      if (onMapClick) {
+        onMapClick({
+          latitude: Number(e.latlng.lat.toFixed(6)),
+          longitude: Number(e.latlng.lng.toFixed(6)),
+        });
+      }
+    },
+  });
   return null;
 };
 
 // Custom SVG Bus Marker rotated by heading degree
 const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '', isStale = false) => {
-  const isMoving = speed > 3 && !isStale;
-  let color = isMoving ? '#0284c7' : '#eab308'; // Moving (blue) vs Idle (yellow)
+  const isMoving = speed > 1 && !isStale;
+  let color = isMoving ? '#0284c7' : '#eab308'; // Moving (blue) vs Stationary (amber)
   if (isStale) {
     color = '#94a3b8'; // Offline (gray)
   }
@@ -48,10 +76,10 @@ const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '
     html: `
       <div class="relative flex flex-col items-center justify-center">
         <div class="mb-0.5 px-1.5 py-0.5 rounded-full bg-slate-900/90 text-[10px] font-bold text-white shadow whitespace-nowrap">
-          ${busNumber || 'Bus'}
+          ${busNumber || 'Bus'} ${isMoving ? `· ${Math.round(speed)} km/h` : ''}
         </div>
         <div class="relative flex items-center justify-center">
-          <div style="transform: rotate(${heading}deg); transition: transform 0.4s ease-out;" 
+          <div style="transform: rotate(${heading}deg); transition: transform 0.5s ease-out;" 
                class="flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-xl border-2 ${
                  isSelected ? 'border-transit-600 ring-4 ring-transit-400/40' : 'border-slate-300'
                }">
@@ -63,20 +91,20 @@ const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '
         </div>
       </div>
     `,
-    iconSize: [40, 52],
-    iconAnchor: [20, 40],
+    iconSize: [60, 54],
+    iconAnchor: [30, 42],
     popupAnchor: [0, -38],
   });
 };
 
-// User Live GPS Location Icon
+// Small Blue Human/Person SVG Icon for User Location (No blinking, no coordinate numbers)
 const createUserLocationIcon = () => {
   return L.divIcon({
     className: 'custom-user-marker',
     html: `
       <div class="relative flex items-center justify-center">
-        <div class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-100 text-blue-600 shadow-md border-2 border-white ring-2 ring-blue-500/20">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+        <div class="flex h-7 w-7 items-center justify-center rounded-full bg-blue-600 text-white shadow-md border-2 border-white ring-2 ring-blue-500/30">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="none">
             <path d="M12 2a4 4 0 1 1-4 4 4 4 0 0 1 4-4m0 10c-4.42 0-8 2.69-8 6v2h16v-2c0-3.31-3.58-6-8-6z"/>
           </svg>
         </div>
@@ -88,13 +116,14 @@ const createUserLocationIcon = () => {
   });
 };
 
-// Bus Stop Marker Icon
+// Bus Stop Marker Icon with inline ETA badge
 const createStopIcon = (sequence = 1, isSelected = false, etaMinutes = undefined) => {
-  const etaBadge = etaMinutes !== undefined
-    ? `<div class="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold shadow-sm whitespace-nowrap border border-emerald-200">
-         ~${etaMinutes}m
-       </div>`
-    : '';
+  const etaBadge =
+    etaMinutes !== undefined
+      ? `<div class="mt-0.5 px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold shadow-sm whitespace-nowrap border border-emerald-200">
+           ~${etaMinutes}m
+         </div>`
+      : '';
 
   return L.divIcon({
     className: 'custom-stop-marker',
@@ -114,6 +143,28 @@ const createStopIcon = (sequence = 1, isSelected = false, etaMinutes = undefined
   });
 };
 
+// Draft New Bus Stop Marker Icon when marking an exact stop on the map
+const createDraftStopIcon = () => {
+  return L.divIcon({
+    className: 'custom-draft-stop-marker',
+    html: `
+      <div class="flex flex-col items-center justify-center">
+        <div class="mb-0.5 px-2 py-0.5 rounded-full bg-rose-600 text-[10px] font-bold text-white shadow-md whitespace-nowrap">
+          New Stop Pin
+        </div>
+        <div class="flex h-8 w-8 items-center justify-center rounded-full bg-rose-600 text-white shadow-xl border-2 border-white ring-4 ring-rose-400/50">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>
+          </svg>
+        </div>
+      </div>
+    `,
+    iconSize: [60, 52],
+    iconAnchor: [30, 44],
+    popupAnchor: [0, -40],
+  });
+};
+
 export const LiveFleetMap = ({
   buses = [],
   stops = [],
@@ -123,38 +174,93 @@ export const LiveFleetMap = ({
   onSelectBus = () => {},
   onSelectStop = () => {},
   onLocateMe = null,
+  onMapClick = null,
+  draftStopLocation = null,
+  showRoutePath = true,
+  followSelectedBus = false,
+  onRoadGeometryLoaded = null,
   routePolyline = null,
-  center = [19.8762, 75.3433], // Default: transit corridor center
+  center = [19.8762, 75.3433],
   zoom = 13,
   className = 'h-full w-full',
 }) => {
+  const [streetPath, setStreetPath] = useState(null);
   const selectedBus = buses.find((b) => b.busId === selectedBusId);
 
-  // Compute all coordinates to automatically fit bounds if route stops exist
-  const fitCoordinates = React.useMemo(() => {
-    const coords = [];
-    if (stops && stops.length > 0) {
-      stops.forEach((s) => {
-        if (s.latitude && s.longitude) coords.push([s.latitude, s.longitude]);
-      });
-    }
-    if (userLocation) {
-      coords.push(userLocation);
-    }
-    return coords.length > 1 ? coords : null;
-  }, [stops, userLocation]);
+  // Ordered stops for the route
+  const orderedStops = React.useMemo(() => {
+    if (!stops || stops.length === 0) return [];
+    return [...stops]
+      .filter((s) => s.latitude && s.longitude)
+      .sort((a, b) => (a.sequenceNumber || a.sequence || 0) - (b.sequenceNumber || b.sequence || 0));
+  }, [stops]);
 
-  // Derived polyline points from routeStops if routePolyline not explicitly given
-  const polylinePoints = React.useMemo(() => {
-    if (routePolyline && routePolyline.length > 1) return routePolyline;
-    if (stops && stops.length > 1) {
-      return stops
-        .filter((s) => s.latitude && s.longitude)
-        .sort((a, b) => (a.sequenceNumber || a.sequence || 0) - (b.sequenceNumber || b.sequence || 0))
-        .map((s) => [s.latitude, s.longitude]);
+  const stopsKey = React.useMemo(() => {
+    if (!showRoutePath || orderedStops.length < 2) return '';
+    return orderedStops.map((s) => `${s.latitude.toFixed(4)},${s.longitude.toFixed(4)}`).join('|');
+  }, [orderedStops, showRoutePath]);
+
+  // Fetch real road-following geometry from OSRM Driving API whenever stopsKey changes
+  useEffect(() => {
+    if (!showRoutePath || orderedStops.length < 2) {
+      setStreetPath(null);
+      return;
+    }
+
+    if (routePolyline && routePolyline.length > 1) {
+      setStreetPath(routePolyline);
+      if (onRoadGeometryLoaded) onRoadGeometryLoaded(routePolyline);
+      return;
+    }
+
+    if (osrmRouteCache.has(stopsKey)) {
+      const cached = osrmRouteCache.get(stopsKey);
+      setStreetPath(cached);
+      if (onRoadGeometryLoaded) onRoadGeometryLoaded(cached);
+      return;
+    }
+
+    let cancelled = false;
+    const fetchStreetGeometry = async () => {
+      try {
+        const coordString = orderedStops
+          .map((s) => `${s.longitude},${s.latitude}`)
+          .join(';');
+        const url = `https://router.project-osrm.org/route/v1/driving/${coordString}?overview=full&geometries=geojson`;
+        const response = await fetch(url);
+        const data = await response.json();
+
+        if (!cancelled && data?.routes?.[0]?.geometry?.coordinates?.length > 1) {
+          // Convert GeoJSON [lng, lat] to Leaflet [lat, lng]
+          const roadLatLngs = data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+          osrmRouteCache.set(stopsKey, roadLatLngs);
+          setStreetPath(roadLatLngs);
+          if (onRoadGeometryLoaded) onRoadGeometryLoaded(roadLatLngs);
+          return;
+        }
+      } catch (err) {
+        // Fallback to interpolated stop segments if offline
+      }
+
+      if (!cancelled) {
+        const fallbackPoints = orderedStops.map((s) => [s.latitude, s.longitude]);
+        setStreetPath(fallbackPoints);
+        if (onRoadGeometryLoaded) onRoadGeometryLoaded(fallbackPoints);
+      }
+    };
+
+    fetchStreetGeometry();
+    return () => {
+      cancelled = true;
+    };
+  }, [stopsKey, showRoutePath, routePolyline]);
+
+  const fitCoordinates = React.useMemo(() => {
+    if (orderedStops.length > 1) {
+      return orderedStops.map((s) => [s.latitude, s.longitude]);
     }
     return null;
-  }, [routePolyline, stops]);
+  }, [orderedStops]);
 
   return (
     <div className={`relative ${className}`}>
@@ -162,7 +268,7 @@ export const LiveFleetMap = ({
         center={userLocation || center}
         zoom={zoom}
         scrollWheelZoom={true}
-        className="h-full w-full z-0"
+        className={`h-full w-full z-0 ${onMapClick ? 'cursor-crosshair' : ''}`}
       >
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -171,44 +277,46 @@ export const LiveFleetMap = ({
 
         <MapController
           selectedBus={selectedBus}
-          userLocation={userLocation}
-          center={center}
+          stopsKey={stopsKey}
           fitCoordinates={fitCoordinates}
+          followSelectedBus={followSelectedBus}
         />
 
-        {/* Route Corridor Polyline */}
-        {polylinePoints && polylinePoints.length > 1 && (
+        {onMapClick && <MapClickHandler onMapClick={onMapClick} />}
+
+        {/* Real Road-Following Route Path */}
+        {showRoutePath && streetPath && streetPath.length > 1 && (
           <>
             <Polyline
-              positions={polylinePoints}
-              pathOptions={{ color: '#4338ca', weight: 6, opacity: 0.85 }}
+              positions={streetPath}
+              pathOptions={{ color: '#1e1b4b', weight: 8, opacity: 0.35, lineCap: 'round', lineJoin: 'round' }}
             />
             <Polyline
-              positions={polylinePoints}
-              pathOptions={{ color: '#818cf8', weight: 2, dashArray: '6, 6', opacity: 0.9 }}
+              positions={streetPath}
+              pathOptions={{ color: '#4f46e5', weight: 5, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }}
             />
           </>
         )}
 
-        {/* User Live GPS Location Marker & Radar Circle */}
-        {userLocation && (
+        {/* User Live GPS Location (Small Blue Human Icon) */}
+        {userLocation && Array.isArray(userLocation) && (
           <>
             <Circle
               center={userLocation}
-              radius={80}
+              radius={60}
               pathOptions={{
                 color: '#2563eb',
                 fillColor: '#3b82f6',
                 fillOpacity: 0.05,
                 weight: 1,
-                opacity: 0.2
+                opacity: 0.2,
               }}
             />
             <Marker position={userLocation} icon={createUserLocationIcon()}>
               <Popup>
-                <div className="p-2 min-w-[120px]">
-                  <div className="flex items-center gap-1.5 font-bold text-sm text-blue-700">
-                    <MapPin className="h-4 w-4" />
+                <div className="p-1.5 min-w-[110px]">
+                  <div className="flex items-center gap-1.5 font-bold text-xs text-blue-700">
+                    <MapPin className="h-3.5 w-3.5" />
                     <span>You are here</span>
                   </div>
                 </div>
@@ -217,8 +325,25 @@ export const LiveFleetMap = ({
           </>
         )}
 
+        {/* Draft New Bus Stop Pin (when user clicks on map to mark a new stop) */}
+        {draftStopLocation && draftStopLocation.latitude && draftStopLocation.longitude && (
+          <Marker
+            position={[draftStopLocation.latitude, draftStopLocation.longitude]}
+            icon={createDraftStopIcon()}
+          >
+            <Popup>
+              <div className="p-1.5 text-xs">
+                <div className="font-bold text-rose-600">Marked Bus Stop Location</div>
+                <div className="text-[11px] text-slate-600 font-mono mt-0.5">
+                  {draftStopLocation.latitude}, {draftStopLocation.longitude}
+                </div>
+              </div>
+            </Popup>
+          </Marker>
+        )}
+
         {/* Bus Stops Pins */}
-        {stops.map((stop, idx) => {
+        {orderedStops.map((stop, idx) => {
           if (!stop.latitude || !stop.longitude) return null;
           const isSelected = stop.id === selectedStopId;
           const sequence = stop.sequenceNumber || stop.sequence || idx + 1;
@@ -232,6 +357,11 @@ export const LiveFleetMap = ({
                 click: () => onSelectStop(stop),
               }}
             >
+              <Tooltip direction="top" offset={[0, -20]} opacity={0.95}>
+                <div className="font-semibold text-xs text-slate-800">
+                  #{sequence} {stop.stopName || stop.name} <span className="text-slate-500 font-mono text-[10px]">({stop.stopCode || `STP-${sequence}`})</span>
+                </div>
+              </Tooltip>
               <Popup>
                 <div className="p-2 min-w-[200px]">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-1.5">
@@ -255,21 +385,28 @@ export const LiveFleetMap = ({
           );
         })}
 
-        {/* Active Moving Buses */}
+        {/* Active Fleet Buses */}
         {buses.map((bus) => {
           if (!bus.latitude || !bus.longitude) return null;
           const isSelected = bus.busId === selectedBusId;
           const lastUpdate = bus.updatedAt || bus.recordedAt;
-          const isStale = lastUpdate ? (Date.now() - new Date(lastUpdate).getTime()) > 5 * 60 * 1000 : false;
-          
+          const isStale =
+            bus.stale !== undefined
+              ? bus.stale
+              : lastUpdate
+              ? Date.now() - new Date(lastUpdate).getTime() > 2 * 60 * 1000
+              : true;
+          const effectiveSpeed = isStale ? 0 : bus.speed || 0;
+          const isMoving = !isStale && effectiveSpeed > 1;
+
           return (
             <Marker
               key={bus.busId}
               position={[bus.latitude, bus.longitude]}
               icon={createBusIcon(
-                bus.heading || 0,
+                isMoving ? bus.heading || 0 : 0,
                 isSelected,
-                bus.speed || 0,
+                effectiveSpeed,
                 bus.busNumber || bus.registrationNumber,
                 isStale
               )}
@@ -283,26 +420,34 @@ export const LiveFleetMap = ({
                     <span className="font-bold text-sm text-slate-900">
                       Bus {bus.busNumber || bus.registrationNumber || 'Active'}
                     </span>
-                    <Badge variant={isStale ? 'secondary' : (bus.speed > 3 ? 'success' : 'warning')} size="sm">
-                      {isStale ? 'Offline' : (bus.speed > 3 ? 'Moving' : 'Stationary')}
+                    <Badge variant={isStale ? 'secondary' : isMoving ? 'success' : 'warning'} size="sm">
+                      {isStale ? 'Offline' : isMoving ? 'Moving' : 'Stationary'}
                     </Badge>
                   </div>
 
                   <div className="space-y-1.5 text-xs text-slate-600">
                     <div className="flex items-center gap-2">
                       <Gauge className="h-3.5 w-3.5 text-slate-400" />
-                      <span>Speed: <strong>{Math.round(bus.speed || 0)} km/h</strong></span>
+                      <span>
+                        Speed: <strong>{isMoving ? `${Math.round(effectiveSpeed)} km/h` : '0 km/h (Stationary)'}</strong>
+                      </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <Navigation className="h-3.5 w-3.5 text-slate-400" />
-                      <span>Heading: <strong>{Math.round(bus.heading || 0)}&deg;</strong></span>
-                    </div>
+                    {isMoving && (
+                      <div className="flex items-center gap-2">
+                        <Navigation className="h-3.5 w-3.5 text-slate-400" />
+                        <span>
+                          Heading: <strong>{Math.round(bus.heading || 0)}&deg;</strong>
+                        </span>
+                      </div>
+                    )}
 
                     {bus.routeNumber && (
                       <div className="flex items-center gap-2">
                         <Bus className="h-3.5 w-3.5 text-transit-600" />
-                        <span>Route: <strong>{bus.routeNumber} ({bus.routeName || 'Active Line'})</strong></span>
+                        <span>
+                          Route: <strong>{bus.routeNumber} ({bus.routeName || 'Active Line'})</strong>
+                        </span>
                       </div>
                     )}
 
@@ -311,11 +456,6 @@ export const LiveFleetMap = ({
                         <span className="text-[11px]">Pilot: {bus.driverName}</span>
                       </div>
                     )}
-
-                    <div className="flex items-center gap-1.5 text-slate-400 text-[10px] pt-1 border-t border-slate-100 mt-2">
-                      <Clock className="h-3 w-3" />
-                      <span>Updated: {lastUpdate ? new Date(lastUpdate).toLocaleTimeString() : 'Live'}</span>
-                    </div>
                   </div>
                 </div>
               </Popup>

@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import useAuthStore from './store/useAuthStore';
+import useThemeStore from './store/useThemeStore';
 import ProtectedRoute from './components/common/ProtectedRoute';
 
 // Layouts
@@ -37,10 +38,12 @@ import NotFoundPage from './pages/NotFoundPage';
 
 export const App = () => {
   const { initializeAuth } = useAuthStore();
+  const { initTheme } = useThemeStore();
 
   useEffect(() => {
     initializeAuth();
-  }, [initializeAuth]);
+    initTheme();
+  }, [initializeAuth, initTheme]);
 
   return (
     <BrowserRouter>

@@ -2,6 +2,19 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import authApi from '../api/authApi';
 
+const extractUserFromAuthPayload = (data) => {
+  if (!data) return null;
+  if (data.user && (data.user.email || data.user.roles)) {
+    return data.user;
+  }
+  return {
+    id: data.userId || data.id,
+    email: data.email,
+    name: data.name || data.email?.split('@')[0] || 'User',
+    roles: data.roles || [],
+  };
+};
+
 export const useAuthStore = create(
   persist(
     (set, get) => ({
@@ -13,8 +26,9 @@ export const useAuthStore = create(
       error: null,
 
       setAuth: (authData) => {
+        const userObj = extractUserFromAuthPayload(authData);
         set({
-          user: authData.user,
+          user: userObj,
           accessToken: authData.accessToken,
           refreshToken: authData.refreshToken,
           isAuthenticated: true,
@@ -31,19 +45,26 @@ export const useAuthStore = create(
       login: async (email, password) => {
         set({ isLoading: true, error: null });
         try {
+          // Clear any expired token before logging in
+          localStorage.removeItem('smarttransit-auth');
           const res = await authApi.login(email, password);
-          const data = res.data; // ApiResponse unwrapped
+          const data = res?.data || res;
+          const userObj = extractUserFromAuthPayload(data);
+
           set({
-            user: data.user,
+            user: userObj,
             accessToken: data.accessToken,
             refreshToken: data.refreshToken,
             isAuthenticated: true,
             isLoading: false,
             error: null,
           });
-          return data;
+          return { ...data, user: userObj, roles: userObj.roles };
         } catch (err) {
-          const errorMessage = err.message || err.response?.data?.message || 'Login failed. Please check your credentials.';
+          const errorMessage =
+            err?.message ||
+            err?.response?.data?.message ||
+            'Login failed. Please check your email and password.';
           set({ isLoading: false, error: errorMessage });
           throw new Error(errorMessage);
         }
@@ -52,19 +73,25 @@ export const useAuthStore = create(
       register: async (userData) => {
         set({ isLoading: true, error: null });
         try {
+          localStorage.removeItem('smarttransit-auth');
           const res = await authApi.register(userData);
-          const data = res.data;
+          const data = res?.data || res;
+          const userObj = extractUserFromAuthPayload(data);
+
           set({
-            user: data.user,
+            user: userObj,
             accessToken: data.accessToken,
             refreshToken: data.refreshToken,
             isAuthenticated: true,
             isLoading: false,
             error: null,
           });
-          return data;
+          return { ...data, user: userObj, roles: userObj.roles };
         } catch (err) {
-          const errorMessage = err.message || err.response?.data?.message || 'Registration failed.';
+          const errorMessage =
+            err?.message ||
+            err?.response?.data?.message ||
+            'Registration failed.';
           set({ isLoading: false, error: errorMessage });
           throw new Error(errorMessage);
         }
@@ -92,31 +119,47 @@ export const useAuthStore = create(
 
         try {
           const res = await authApi.getMe();
-          if (res?.data) {
-            set({ user: res.data, isAuthenticated: true });
+          const meData = res?.data || res;
+          if (meData && (meData.email || meData.id || meData.userId)) {
+            set({
+              user: extractUserFromAuthPayload(meData),
+              isAuthenticated: true,
+            });
           }
         } catch (e) {
-          console.warn('Session verification failed, logging out', e);
-          get().logout();
+          console.warn('Session verification failed, clearing expired session');
+          set({
+            user: null,
+            accessToken: null,
+            refreshToken: null,
+            isAuthenticated: false,
+          });
+          localStorage.removeItem('smarttransit-auth');
         }
       },
 
       isAdmin: () => {
         const { user } = get();
         if (!user || !user.roles) return false;
-        return user.roles.some((r) => r === 'ROLE_ADMIN' || r === 'ROLE_SUPER_ADMIN' || r.name === 'ROLE_ADMIN' || r.name === 'ROLE_SUPER_ADMIN');
+        return user.roles.some(
+          (r) =>
+            r === 'ROLE_ADMIN' ||
+            r === 'ROLE_SUPER_ADMIN' ||
+            r?.name === 'ROLE_ADMIN' ||
+            r?.name === 'ROLE_SUPER_ADMIN'
+        );
       },
 
       isDriver: () => {
         const { user } = get();
         if (!user || !user.roles) return false;
-        return user.roles.some((r) => r === 'ROLE_DRIVER' || r.name === 'ROLE_DRIVER');
+        return user.roles.some((r) => r === 'ROLE_DRIVER' || r?.name === 'ROLE_DRIVER');
       },
 
       isPassenger: () => {
         const { user } = get();
         if (!user || !user.roles) return false;
-        return user.roles.some((r) => r === 'ROLE_PASSENGER' || r.name === 'ROLE_PASSENGER');
+        return user.roles.some((r) => r === 'ROLE_PASSENGER' || r?.name === 'ROLE_PASSENGER');
       },
     }),
     {

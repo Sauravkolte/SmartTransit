@@ -46,6 +46,11 @@ public class RouteService {
     @Transactional(readOnly = true)
     public List<RouteResponse> getActiveRoutes() {
         return routeRepository.findByStatusAndDeletedFalse(RouteStatus.ACTIVE).stream()
+                .filter(r -> r.getRouteNumber() != null
+                        && !r.getRouteNumber().startsWith("R-")
+                        && !r.getRouteNumber().startsWith("RT-")
+                        && !r.getRouteNumber().toUpperCase().contains("TEST"))
+                .limit(5)
                 .map(RouteResponse::fromEntity)
                 .collect(Collectors.toList());
     }
@@ -204,6 +209,7 @@ public class RouteService {
         route.setDeleted(true);
         route.setDeletedAt(LocalDateTime.now());
         route.setStatus(RouteStatus.INACTIVE);
+        route.setRouteNumber("DEL-" + route.getId().toString().replace("-", "").substring(0, 12));
         routeRepository.save(route);
     }
 
