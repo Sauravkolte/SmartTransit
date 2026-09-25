@@ -174,10 +174,10 @@ export const AdminDashboardPage = () => {
                 <span className="text-slate-500">{stats?.todayTrips ?? 0} Trips Scheduled</span>
                 <button
                   type="button"
-                  onClick={() => navigate('/admin/trips')}
+                  onClick={() => navigate('/admin/live-map')}
                   className="text-transit-600 hover:text-transit-700 flex items-center font-medium"
                 >
-                  Schedule <ArrowUpRight className="h-3 w-3 inline" />
+                  Live View <ArrowUpRight className="h-3 w-3 inline" />
                 </button>
               </div>
             </Card>
@@ -236,43 +236,35 @@ export const AdminDashboardPage = () => {
               )}
             </Card>
 
-            {/* Quick Status & Alerts */}
+            {/* Quick Status & Depot Overview */}
             <div className="space-y-4">
-              {/* Emergency Status */}
+              {/* Fleet Health Status */}
               <Card
-                title="Emergency Center"
-                subtitle="Unresolved driver SOS & incidents"
+                title="Fleet Health & Depot"
+                subtitle="Maintenance and operational readiness"
                 action={
-                  stats?.unresolvedEmergencyAlerts > 0 ? (
-                    <Badge variant="danger" size="sm">
-                      {stats.unresolvedEmergencyAlerts} Active
-                    </Badge>
-                  ) : (
-                    <Badge variant="success" size="sm">All Clear</Badge>
-                  )
+                  <Badge variant="success" size="sm">Operational</Badge>
                 }
               >
                 <div className="flex items-center gap-3">
-                  <div className={`p-3 rounded-xl ${stats?.unresolvedEmergencyAlerts > 0 ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'}`}>
-                    <AlertTriangle className="h-6 w-6" />
+                  <div className="p-3 rounded-xl bg-indigo-50 text-indigo-600">
+                    <Bus className="h-6 w-6" />
                   </div>
                   <div>
                     <div className="text-sm font-semibold text-slate-800">
-                      {stats?.unresolvedEmergencyAlerts > 0
-                        ? `${stats.unresolvedEmergencyAlerts} unresolved emergency alerts`
-                        : 'No pending emergency incidents'}
+                      Depot Fleet Status
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Monitors breakdown, SOS panic button & traffic congestion
+                      All monitored buses are active or standby at depot.
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => navigate('/admin/alerts')}
+                  onClick={() => navigate('/admin/maintenance')}
                   className="mt-4 w-full rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
                 >
-                  Open Incident Dispatch Center &rarr;
+                  View Maintenance Records &rarr;
                 </button>
               </Card>
 

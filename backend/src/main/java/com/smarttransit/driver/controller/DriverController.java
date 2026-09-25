@@ -12,6 +12,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/driver")
@@ -30,6 +31,16 @@ public class DriverController {
     public ApiResponse<DriverResponse> getProfile(@AuthenticationPrincipal UserPrincipal userPrincipal) {
         DriverResponse response = driverService.getDriverByUserId(userPrincipal.getId());
         return ApiResponse.success("Driver profile retrieved", response);
+    }
+
+    @PostMapping("/select-bus")
+    @Operation(summary = "Select bus for driver", description = "Driver confirms selection of a bus")
+    public ApiResponse<DriverResponse> selectBus(@AuthenticationPrincipal UserPrincipal userPrincipal,
+                                                @RequestBody Map<String, String> payload) {
+        String busIdStr = payload.get("busId");
+        UUID busId = (busIdStr != null && !busIdStr.isBlank()) ? UUID.fromString(busIdStr) : null;
+        DriverResponse response = driverService.assignBusByUserId(userPrincipal.getId(), busId);
+        return ApiResponse.success("Bus assigned successfully", response);
     }
 
     @PatchMapping("/status")

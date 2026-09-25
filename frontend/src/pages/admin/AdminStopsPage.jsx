@@ -182,6 +182,7 @@ export const AdminStopsPage = () => {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <th className="py-3.5 px-4 w-12 text-center">#</th>
                   <th className="py-3.5 px-4">Stop Name &amp; Code</th>
                   <th className="py-3.5 px-4">Exact Map Coordinates</th>
                   <th className="py-3.5 px-4">Status</th>
@@ -189,8 +190,13 @@ export const AdminStopsPage = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {stops.map((stop) => (
+                {stops.map((stop, idx) => (
                   <tr key={stop.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-3.5 px-4 text-center">
+                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-indigo-50 border border-indigo-200 font-bold text-xs text-indigo-600">
+                        {page * 15 + idx + 1}
+                      </span>
+                    </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
                         <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Bus, Plus, Search, Edit2, Trash2, Fuel, Users, AlertCircle, Wifi, WifiOff } from 'lucide-react';
 import apiClient from '../../api/client';
+import useTrackingStore from '../../store/useTrackingStore';
 import Card from '../../components/common/Card';
 import Badge from '../../components/common/Badge';
 import Button from '../../components/common/Button';
@@ -12,6 +13,8 @@ const FUEL_TYPES = ['DIESEL', 'CNG', 'ELECTRIC', 'HYBRID'];
 
 export const AdminBusesPage = () => {
   const [buses, setBuses] = useState([]);
+  const [drivers, setDrivers] = useState([]);
+  const { buses: liveBuses } = useTrackingStore();
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedFilter, setSelectedFilter] = useState('ALL'); // ALL, ONLINE, OFFLINE
@@ -53,14 +56,55 @@ export const AdminBusesPage = () => {
     }
   };
 
+  const fetchDrivers = async () => {
+    try {
+      const res = await apiClient.get('/admin/drivers', { params: { size: 100 } });
+      const list = res.data?.data?.content || res.data?.content || [];
+      setDrivers(list);
+    } catch (err) {
+      console.warn('Could not fetch driver roster:', err);
+    }
+  };
+
   useEffect(() => {
     fetchBuses();
+    fetchDrivers();
   }, [page]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setPage(0);
     fetchBuses();
+  };
+
+  const getDriverForBus = (bus) => {
+    // 1. Check live telemetry bus map
+    const liveMatch = liveBuses[bus.id] || Object.values(liveBuses).find(b => b.busNumber === bus.busNumber);
+    if (liveMatch?.driverName) return liveMatch.driverName;
+
+    // 2. Check roster assignedBus
+    const rosterMatch = drivers.find(d => d.assignedBus?.id === bus.id || d.assignedBus?.busNumber === bus.busNumber);
+    if (rosterMatch?.name) return rosterMatch.name;
+
+    return null;
+  };
+
+  const renderStatusBadge = (bus) => {
+    const driverName = getDriverForBus(bus);
+    if (bus.status === 'ACTIVE') {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+          {driverName ? `🟢 In Service - ${driverName}` : '🟢 In Service - Online'}
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+        <span className="h-2 w-2 rounded-full bg-slate-400" />
+        ⚪ Standby - Available
+      </span>
+    );
   };
 
   // Online / Offline counts
@@ -151,23 +195,6 @@ export const AdminBusesPage = () => {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const renderStatusBadge = (status) => {
-    if (status === 'ACTIVE') {
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 dark:bg-emerald-900/30 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-          ONLINE
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-        <span className="h-2 w-2 rounded-full bg-slate-400" />
-        OFFLINE
-      </span>
-    );
   };
 
   return (
@@ -352,7 +379,7 @@ export const AdminBusesPage = () => {
                       </span>
                     </td>
                     <td className="px-6 py-3.5">
-                      {renderStatusBadge(bus.status)}
+                      {renderStatusBadge(bus)}
                     </td>
                     <td className="px-6 py-3.5 text-right">
                       <div className="flex items-center justify-end gap-2">

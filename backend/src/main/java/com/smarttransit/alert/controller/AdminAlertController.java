@@ -56,7 +56,7 @@ public class AdminAlertController {
         return ApiResponse.success("Emergency alert retrieved", response);
     }
 
-    @PostMapping("/{id}/resolve")
+    @RequestMapping(value = "/{id}/resolve", method = {RequestMethod.POST, RequestMethod.PUT})
     @Operation(summary = "Resolve emergency alert", description = "Dispatcher marks an emergency incident as resolved with operational notes")
     public ApiResponse<EmergencyAlertResponse> resolveAlert(
             @AuthenticationPrincipal UserPrincipal principal,
@@ -64,6 +64,13 @@ public class AdminAlertController {
             @Valid @RequestBody ResolveAlertRequest request) {
         EmergencyAlertResponse response = alertService.resolveAlert(principal.getId(), id, request);
         return ApiResponse.success("Emergency alert resolved successfully", response);
+    }
+
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Dismiss or delete emergency alert", description = "Deletes an emergency alert from the dispatch console")
+    public ApiResponse<Void> deleteAlert(@PathVariable UUID id) {
+        alertService.deleteAlert(id);
+        return ApiResponse.success("Emergency alert dismissed successfully", null);
     }
 
     @GetMapping("/count/unresolved")

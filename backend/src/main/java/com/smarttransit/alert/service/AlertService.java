@@ -168,6 +168,11 @@ public class AlertService {
         return emergencyAlertRepository.countByResolvedFalse();
     }
 
+    @Transactional
+    public void deleteAlert(UUID id) {
+        emergencyAlertRepository.deleteById(id);
+    }
+
     private void broadcastEmergencyAlert(EmergencyAlertResponse alertResponse) {
         try {
             // General emergency stream for dispatchers

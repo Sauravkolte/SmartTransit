@@ -4,6 +4,7 @@ import {
   TileLayer,
   Marker,
   Popup,
+  Tooltip,
   Polyline,
   Circle,
   useMap,
@@ -356,6 +357,11 @@ export const LiveFleetMap = ({
                 click: () => onSelectStop(stop),
               }}
             >
+              <Tooltip direction="top" offset={[0, -20]} opacity={0.95}>
+                <div className="font-semibold text-xs text-slate-800">
+                  #{sequence} {stop.stopName || stop.name} <span className="text-slate-500 font-mono text-[10px]">({stop.stopCode || `STP-${sequence}`})</span>
+                </div>
+              </Tooltip>
               <Popup>
                 <div className="p-2 min-w-[200px]">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-1.5">

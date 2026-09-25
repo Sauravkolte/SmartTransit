@@ -166,54 +166,68 @@ export const AdminMaintenancePage = () => {
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-50/75 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="px-6 py-3.5">Bus #</th>
+                  <th className="px-6 py-3.5">Bus # &amp; Availability</th>
+                  <th className="px-6 py-3.5">What Happened / Issue</th>
                   <th className="px-6 py-3.5">Service Type</th>
                   <th className="px-6 py-3.5">Scheduled Date</th>
                   <th className="px-6 py-3.5">Workshop / Mechanic</th>
-                  <th className="px-6 py-3.5">Cost</th>
-                  <th className="px-6 py-3.5">Status</th>
+                  <th className="px-6 py-3.5">Maintenance Status</th>
                   <th className="px-6 py-3.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {records.map((rec) => (
-                  <tr key={rec.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="px-6 py-3.5">
-                      <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                        <Bus className="h-3.5 w-3.5 text-transit-600" />
-                        {rec.busNumber}
-                      </div>
-                      <div className="text-[10px] text-slate-400 font-mono">{rec.registrationNumber}</div>
-                    </td>
-                    <td className="px-6 py-3.5 font-medium text-slate-700">
-                      {rec.maintenanceType ? rec.maintenanceType.replace('_', ' ') : 'General'}
-                    </td>
-                    <td className="px-6 py-3.5 text-slate-600">
-                      {rec.scheduledDate}
-                    </td>
-                    <td className="px-6 py-3.5 text-slate-600">
-                      <div>{rec.mechanicName || '—'}</div>
-                      <div className="text-[10px] text-slate-400">{rec.mechanicContact}</div>
-                    </td>
-                    <td className="px-6 py-3.5 font-bold text-slate-700">
-                      {rec.cost ? `₹${Number(rec.cost).toLocaleString()}` : '—'}
-                    </td>
-                    <td className="px-6 py-3.5">
-                      {getStatusBadge(rec.status)}
-                    </td>
-                    <td className="px-6 py-3.5 text-right">
-                      {rec.status !== 'COMPLETED' && rec.status !== 'CANCELLED' && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(rec)}
-                          className="rounded border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          Update / Clear
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {records.map((rec) => {
+                  const isAvailable = rec.status === 'COMPLETED' || rec.status === 'CANCELLED';
+                  return (
+                    <tr key={rec.id} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="px-6 py-3.5">
+                        <div className="flex items-center gap-2">
+                          <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                            <Bus className="h-3.5 w-3.5 text-transit-600" />
+                            {rec.busNumber}
+                          </div>
+                          {isAvailable ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200">
+                              🟢 Available
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 border border-amber-200">
+                              🔧 In Maintenance
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono mt-0.5">{rec.registrationNumber}</div>
+                      </td>
+                      <td className="px-6 py-3.5 max-w-xs">
+                        <p className="text-slate-800 font-medium line-clamp-2">{rec.description || 'Routine preventive maintenance'}</p>
+                      </td>
+                      <td className="px-6 py-3.5 font-medium text-slate-700">
+                        {rec.maintenanceType ? rec.maintenanceType.replace('_', ' ') : 'General'}
+                      </td>
+                      <td className="px-6 py-3.5 text-slate-600">
+                        {rec.scheduledDate}
+                      </td>
+                      <td className="px-6 py-3.5 text-slate-600">
+                        <div>{rec.mechanicName || '—'}</div>
+                        <div className="text-[10px] text-slate-400">{rec.mechanicContact}</div>
+                      </td>
+                      <td className="px-6 py-3.5">
+                        {getStatusBadge(rec.status)}
+                      </td>
+                      <td className="px-6 py-3.5 text-right">
+                        {rec.status !== 'COMPLETED' && rec.status !== 'CANCELLED' && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(rec)}
+                            className="rounded border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            Update / Clear
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -260,36 +274,28 @@ export const AdminMaintenancePage = () => {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Description / Issue</label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              What Happened to the Bus? (Issue &amp; Reason for Maintenance)
+            </label>
             <textarea
               required
-              rows={2}
+              rows={3}
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              placeholder="Describe what happened: e.g. Engine overheating near railway station, brake pads worn out, flat tire replacement, routine oil change..."
               className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Scheduled Date</label>
-              <input
-                type="date"
-                required
-                value={formData.scheduledDate}
-                onChange={(e) => setFormData({ ...formData, scheduledDate: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Est. Cost (₹)</label>
-              <input
-                type="number"
-                value={formData.cost}
-                onChange={(e) => setFormData({ ...formData, cost: parseFloat(e.target.value) || 0 })}
-                className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none"
-              />
-            </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Scheduled Service Date</label>
+            <input
+              type="date"
+              required
+              value={formData.scheduledDate}
+              onChange={(e) => setFormData({ ...formData, scheduledDate: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -330,28 +336,17 @@ export const AdminMaintenancePage = () => {
         )}
 
         <form onSubmit={handleUpdateRecord} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Work Order Status</label>
-              <select
-                value={formData.status}
-                onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none bg-white"
-              >
-                {MAINTENANCE_STATUSES.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Actual Final Cost (₹)</label>
-              <input
-                type="number"
-                value={formData.cost}
-                onChange={(e) => setFormData({ ...formData, cost: parseFloat(e.target.value) || 0 })}
-                className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none"
-              />
-            </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Work Order Status</label>
+            <select
+              value={formData.status}
+              onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+              className="w-full rounded-xl border border-slate-300 py-2 px-3 text-xs focus:border-transit-500 focus:outline-none bg-white"
+            >
+              {MAINTENANCE_STATUSES.map((s) => (
+                <option key={s} value={s}>{s.replace('_', ' ')}</option>
+              ))}
+            </select>
           </div>
 
           <div>

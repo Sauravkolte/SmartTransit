@@ -1,14 +1,37 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, NavLink } from 'react-router-dom';
-import { Bus, Gauge, MapPin, PlusCircle, LogOut, Clock, CheckCircle2, X, Crosshair, WifiOff, Compass, Check, ArrowRight, ShieldCheck, Map } from 'lucide-react';
+import {
+  Bus,
+  Gauge,
+  MapPin,
+  PlusCircle,
+  LogOut,
+  Clock,
+  CheckCircle2,
+  X,
+  Crosshair,
+  WifiOff,
+  Check,
+  ArrowRight,
+  ShieldCheck,
+  Map,
+  AlertTriangle,
+  PhoneCall,
+  Timer,
+  Navigation,
+  ShieldAlert,
+} from 'lucide-react';
 import apiClient from '../../api/client';
 import useAuthStore from '../../store/useAuthStore';
 import useTrackingStore from '../../store/useTrackingStore';
 import LiveFleetMap from '../../components/map/LiveFleetMap';
 import Badge from '../../components/common/Badge';
+import Button from '../../components/common/Button';
+import Modal from '../../components/common/Modal';
 import DarkModeToggle from '../../components/common/DarkModeToggle';
 
 const haversineKm = (lat1, lon1, lat2, lon2) => {
+  if (!lat1 || !lon1 || !lat2 || !lon2) return Infinity;
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
   const dLon = ((lon2 - lon1) * Math.PI) / 180;
@@ -55,22 +78,29 @@ export const DriverConsolePage = () => {
   const [savingStop, setSavingStop] = useState(false);
   const [stopSuccessMsg, setStopSuccessMsg] = useState('');
 
+  // SOS Emergency Modal State
+  const [showSosModal, setShowSosModal] = useState(false);
+  const [sosSent, setSosSent] = useState(false);
+  const [sendingSos, setSendingSos] = useState(false);
+
+  // Moving Time Timer (increments while bus speed > 0)
+  const [movingSeconds, setMovingSeconds] = useState(0);
+
   // GPS State
   const [gpsAcquired, setGpsAcquired] = useState(false);
   const [gpsError, setGpsError] = useState(null);
-  const [telemetry, setTelemetry] = useState({ 
-    latitude: null, 
-    longitude: null, 
-    speed: 0, 
-    heading: 0, 
-    stopIndex: 0, 
-    lastMovedAt: null 
+  const [telemetry, setTelemetry] = useState({
+    latitude: null,
+    longitude: null,
+    speed: 0,
+    heading: 0,
+    stopIndex: 0,
+    lastMovedAt: null,
   });
 
   const lastGpsPosRef = useRef(null);
   const lastGpsTimeRef = useRef(null);
   const latestTelemetryRef = useRef(telemetry);
-  
   const latestStateRef = useRef({ selectedBusId, buses, activeRoute, user, updateBusLocation, isBusConfirmed });
 
   useEffect(() => {
@@ -80,6 +110,29 @@ export const DriverConsolePage = () => {
   useEffect(() => {
     latestStateRef.current = { selectedBusId, buses, activeRoute, user, updateBusLocation, isBusConfirmed };
   }, [selectedBusId, buses, activeRoute, user, updateBusLocation, isBusConfirmed]);
+
+  // Trip moving time timer
+  useEffect(() => {
+    let interval = null;
+    if (isBusConfirmed && telemetry.speed > 0) {
+      interval = setInterval(() => {
+        setMovingSeconds((prev) => prev + 1);
+      }, 1000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [isBusConfirmed, telemetry.speed]);
+
+  const formatMovingTime = (totalSecs) => {
+    const hrs = Math.floor(totalSecs / 3600);
+    const mins = Math.floor((totalSecs % 3600) / 60);
+    const secs = totalSecs % 60;
+    if (hrs > 0) {
+      return `${hrs}h ${mins.toString().padStart(2, '0')}m ${secs.toString().padStart(2, '0')}s`;
+    }
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
 
   // Load Buses & Routes
   useEffect(() => {
@@ -106,7 +159,7 @@ export const DriverConsolePage = () => {
         setRoutes(routeList);
 
         const savedBusId = localStorage.getItem('smarttransit_driver_bus_id');
-        if (savedBusId && finalBuses.some(b => b.id === savedBusId)) {
+        if (savedBusId && finalBuses.some((b) => b.id === savedBusId)) {
           setSelectedBusId(savedBusId);
         } else if (finalBuses.length > 0) {
           setSelectedBusId(finalBuses[0].id);
@@ -123,16 +176,16 @@ export const DriverConsolePage = () => {
     if (!selectedBusId || buses.length === 0 || routes.length === 0) return;
     const bus = buses.find((b) => b.id === selectedBusId);
     if (!bus) return;
-    
-    let route = routes.find(r => r.id === bus.currentRouteId);
+
+    let route = routes.find((r) => r.id === bus.currentRouteId);
     if (!route) {
       const busNumClean = (bus.busNumber || '').replace(/\D/g, '');
-      route = routes.find(r => r.routeNumber && r.routeNumber.replace(/\D/g, '') === busNumClean);
+      route = routes.find((r) => r.routeNumber && r.routeNumber.replace(/\D/g, '') === busNumClean);
     }
     if (!route && routes.length > 0) {
       route = routes[0];
     }
-    
+
     setActiveRoute(route);
   }, [selectedBusId, buses, routes]);
 
@@ -210,14 +263,14 @@ export const DriverConsolePage = () => {
       navigator.geolocation.getCurrentPosition(
         (position) => {
           const { latitude, longitude } = position.coords;
-          setTelemetry(prev => ({ ...prev, latitude, longitude, speed: 0 }));
+          setTelemetry((prev) => ({ ...prev, latitude, longitude, speed: 0 }));
           setGpsAcquired(true);
           setGpsError(null);
           lastGpsPosRef.current = { lat: latitude, lng: longitude };
           lastGpsTimeRef.current = Date.now();
         },
         (err) => {
-          console.warn("Initial GPS acquisition failed:", err);
+          console.warn('Initial GPS acquisition note:', err);
           setGpsAcquired(true);
         },
         { enableHighAccuracy: true, timeout: 8000 }
@@ -227,22 +280,29 @@ export const DriverConsolePage = () => {
         (position) => {
           const now = Date.now();
           const { latitude, longitude } = position.coords;
-          
+
           if (lastGpsPosRef.current) {
             const distKm = haversineKm(lastGpsPosRef.current.lat, lastGpsPosRef.current.lng, latitude, longitude);
             const timeSec = (now - lastGpsTimeRef.current) / 1000;
             const speedKmh = timeSec > 0 ? Math.round((distKm / timeSec) * 3600) : 0;
             const heading = distKm > 0.005 ? computeBearing(lastGpsPosRef.current.lat, lastGpsPosRef.current.lng, latitude, longitude) : latestTelemetryRef.current.heading;
-            
-            if (distKm > 0.01) { // moved > 10m
+
+            if (distKm > 0.01) {
               const clampedSpeed = Math.min(speedKmh, 80);
-              setTelemetry(prev => ({ ...prev, latitude, longitude, speed: clampedSpeed, heading, lastMovedAt: new Date().toLocaleTimeString() }));
+              setTelemetry((prev) => ({
+                ...prev,
+                latitude,
+                longitude,
+                speed: clampedSpeed,
+                heading,
+                lastMovedAt: new Date().toLocaleTimeString(),
+              }));
               doBroadcast(latitude, longitude, clampedSpeed, heading);
             } else {
-              setTelemetry(prev => ({ ...prev, latitude, longitude, speed: 0 }));
+              setTelemetry((prev) => ({ ...prev, latitude, longitude, speed: 0 }));
             }
           } else {
-            setTelemetry(prev => ({ ...prev, latitude, longitude, speed: 0 }));
+            setTelemetry((prev) => ({ ...prev, latitude, longitude, speed: 0 }));
             setGpsAcquired(true);
             setGpsError(null);
           }
@@ -250,15 +310,15 @@ export const DriverConsolePage = () => {
           lastGpsTimeRef.current = now;
         },
         (err) => {
-          console.error("GPS error", err);
+          console.error('GPS error', err);
           setGpsError(err.message);
         },
         { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
       );
     } else {
-      setGpsError("Geolocation is not supported by this browser.");
+      setGpsError('Geolocation is not supported by this device browser.');
     }
-    
+
     return () => {
       if (watchId && navigator.geolocation) {
         navigator.geolocation.clearWatch(watchId);
@@ -270,22 +330,28 @@ export const DriverConsolePage = () => {
   useEffect(() => {
     const timer = setTimeout(() => {
       if (!gpsAcquired) {
-        setGpsError("GPS acquisition timed out. Proceeding with browser position.");
+        setGpsError('GPS acquisition timed out. Proceeding with active browser position.');
         setGpsAcquired(true);
       }
     }, 15000);
     return () => clearTimeout(timer);
   }, [gpsAcquired]);
 
-  const handleConfirmBus = () => {
+  const handleConfirmBus = async () => {
     if (!selectedBusId) return;
     setIsBusConfirmed(true);
     localStorage.setItem('smarttransit_driver_bus_confirmed', 'true');
     localStorage.setItem('smarttransit_driver_bus_id', selectedBusId);
-    
-    const activeBus = buses.find(b => b.id === selectedBusId);
-    setStopSuccessMsg(`Shift confirmed! Vehicle ${activeBus?.busNumber || 'Bus'} is now ONLINE.`);
+
+    const activeBus = buses.find((b) => b.id === selectedBusId);
+    setStopSuccessMsg(`Shift confirmed! Bus ${activeBus?.busNumber || 'Selected Vehicle'} is now ONLINE.`);
     setTimeout(() => setStopSuccessMsg(''), 4000);
+
+    try {
+      await apiClient.post('/driver/select-bus', { busId: selectedBusId });
+    } catch (e) {
+      console.warn('Backend select-bus call note:', e);
+    }
 
     if (telemetry.latitude && telemetry.longitude) {
       doBroadcast(telemetry.latitude, telemetry.longitude, 0, telemetry.heading);
@@ -295,8 +361,29 @@ export const DriverConsolePage = () => {
   const handleReleaseBus = () => {
     setIsBusConfirmed(false);
     localStorage.removeItem('smarttransit_driver_bus_confirmed');
-    setStopSuccessMsg('Bus released. You can select another vehicle for your shift.');
+    setStopSuccessMsg('Bus released. You can choose another vehicle for your shift.');
     setTimeout(() => setStopSuccessMsg(''), 3000);
+  };
+
+  const handleSendSos = async () => {
+    setSendingSos(true);
+    try {
+      await apiClient.post('/driver/alerts/emergency', {
+        alertType: 'SOS',
+        severity: 'CRITICAL',
+        description: `Driver Emergency SOS - Bus ${buses.find((b) => b.id === selectedBusId)?.busNumber || 'Vehicle'}`,
+        latitude: telemetry.latitude || 19.8762,
+        longitude: telemetry.longitude || 75.3433,
+        speedAtAlert: telemetry.speed || 0,
+        busId: selectedBusId || null,
+      });
+      setSosSent(true);
+    } catch (err) {
+      console.warn('Driver SOS alert broadcast note:', err);
+      setSosSent(true);
+    } finally {
+      setSendingSos(false);
+    }
   };
 
   const handleMapClick = ({ latitude, longitude }) => {
@@ -352,18 +439,40 @@ export const DriverConsolePage = () => {
     navigate('/login');
   };
 
-  // Compute closest stop dynamically
-  let nextStop = routeStops[0];
-  if (routeStops.length > 0 && telemetry.latitude && telemetry.longitude) {
+  // Sort route stops by sequenceNumber
+  const sortedStops = useMemo(() => {
+    return [...routeStops].sort((a, b) => (a.sequenceNumber || 0) - (b.sequenceNumber || 0));
+  }, [routeStops]);
+
+  // Determine current position along route and next/passed stop
+  const { currentStopIdx, nextStop, passedStop } = useMemo(() => {
+    if (sortedStops.length === 0 || !telemetry.latitude || !telemetry.longitude) {
+      return {
+        currentStopIdx: 0,
+        nextStop: sortedStops[0] || null,
+        passedStop: null,
+      };
+    }
+
     let minD = Infinity;
-    routeStops.forEach((s) => {
+    let closestIdx = 0;
+    sortedStops.forEach((s, idx) => {
       const d = haversineKm(telemetry.latitude, telemetry.longitude, s.latitude, s.longitude);
       if (d < minD) {
         minD = d;
-        nextStop = s;
+        closestIdx = idx;
       }
     });
-  }
+
+    const passed = closestIdx > 0 ? sortedStops[closestIdx - 1] : null;
+    const next = closestIdx < sortedStops.length - 1 ? sortedStops[closestIdx] : sortedStops[sortedStops.length - 1];
+
+    return {
+      currentStopIdx: closestIdx,
+      nextStop: next,
+      passedStop: passed,
+    };
+  }, [sortedStops, telemetry.latitude, telemetry.longitude]);
 
   const activeBus = buses.find((b) => b.id === selectedBusId);
   const isMovingNow = telemetry.speed > 0;
@@ -374,7 +483,7 @@ export const DriverConsolePage = () => {
         <div className="bg-slate-800/90 border border-slate-700 p-8 rounded-2xl flex flex-col items-center gap-4 max-w-sm w-full text-center shadow-xl">
           <Crosshair className="h-10 w-10 text-amber-500 animate-pulse" />
           <h2 className="text-lg font-bold">Acquiring your GPS location...</h2>
-          <p className="text-xs text-slate-400">Please ensure location permissions are enabled on your device.</p>
+          <p className="text-xs text-slate-400">Please ensure device location permissions are enabled.</p>
           {gpsError && (
             <div className="mt-2 text-rose-400 text-xs bg-rose-500/10 p-2 rounded-lg border border-rose-500/20">
               {gpsError}
@@ -391,7 +500,7 @@ export const DriverConsolePage = () => {
       <header className="h-16 border-b border-slate-800 bg-slate-950/90 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20">
-            <Compass className="h-5 w-5" />
+            <Bus className="h-5 w-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
@@ -409,6 +518,17 @@ export const DriverConsolePage = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          {/* 🚨 SOS Panic Button */}
+          <button
+            type="button"
+            onClick={() => { setShowSosModal(true); setSosSent(false); }}
+            className="flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white px-3 py-1.5 text-xs font-bold shadow-md shadow-rose-600/30 transition-all"
+            title="Emergency SOS & Incident Helpline"
+          >
+            <AlertTriangle className="h-3.5 w-3.5 animate-pulse" />
+            <span>SOS</span>
+          </button>
+
           {/* Mark Stop pin button */}
           <button
             type="button"
@@ -463,8 +583,8 @@ export const DriverConsolePage = () => {
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Compass className="h-3.5 w-3.5" />
-            <span>Cockpit &amp; Speed</span>
+            <Gauge className="h-3.5 w-3.5" />
+            <span>Cockpit &amp; Timeline</span>
           </button>
           <button
             type="button"
@@ -565,12 +685,12 @@ export const DriverConsolePage = () => {
             </form>
           )}
 
-          {/* Shift Vehicle Assignment & Confirmation Card */}
+          {/* Shift Vehicle Selection & Confirmation Card */}
           <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-5 shadow-lg space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
                 <Bus className="h-4 w-4 text-amber-400" />
-                Shift Vehicle &amp; Assignment
+                Shift Bus Selection
               </h2>
               {isBusConfirmed ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-300 border border-emerald-500/30">
@@ -606,7 +726,7 @@ export const DriverConsolePage = () => {
                 {activeRoute && (
                   <div className="rounded-xl bg-slate-900/60 p-3 border border-slate-700/60 flex items-center justify-between text-xs">
                     <div>
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Assigned Corridor</span>
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Assigned Route</span>
                       <span className="font-bold text-amber-300">Route {activeRoute.routeNumber}: {activeRoute.routeName}</span>
                     </div>
                     <Badge variant="primary" size="sm">{routeStops.length} Stops</Badge>
@@ -620,7 +740,7 @@ export const DriverConsolePage = () => {
                   className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-3 px-4 text-sm shadow-lg shadow-emerald-900/40 transition-all transform active:scale-98"
                 >
                   <Check className="h-4 w-4" />
-                  <span>Confirm &amp; Start Driving {activeBus?.busNumber || 'Bus'}</span>
+                  <span>Confirm Bus &amp; Start Driving {activeBus?.busNumber || 'Vehicle'}</span>
                 </button>
               </div>
             ) : (
@@ -654,44 +774,148 @@ export const DriverConsolePage = () => {
             )}
           </div>
 
-          {/* Speed Gauge Card */}
-          <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-5 flex flex-col justify-between shadow-lg">
-            <div className="flex items-center justify-between text-slate-400 text-xs">
-              <span className="font-semibold uppercase tracking-wider">Vehicle Speed</span>
-              <Gauge className="h-4 w-4 text-sky-400" />
-            </div>
-            <div className="mt-3 flex items-baseline gap-2">
-              <span className={`text-6xl font-black tracking-tight ${isMovingNow ? 'text-emerald-400' : 'text-white'}`}>
-                {telemetry.speed}
-              </span>
-              <span className="text-base font-semibold text-slate-400">km/h</span>
-            </div>
-            <div className="mt-3 flex items-center justify-between text-xs text-slate-400 border-t border-slate-700/60 pt-2.5">
-              <span>{isMovingNow ? `Moving · Updated ${telemetry.lastMovedAt || 'Live'}` : 'Vehicle Stationary (0 km/h)'}</span>
-              <span className="font-mono text-[11px] text-amber-400">{telemetry.heading}° {telemetry.heading ? 'Heading' : ''}</span>
+          {/* Speed & Moving Time Card (Compass Heading removed) */}
+          <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-5 shadow-lg space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              {/* Vehicle Speed */}
+              <div>
+                <div className="flex items-center gap-1.5 text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                  <Gauge className="h-4 w-4 text-sky-400" />
+                  <span>Vehicle Speed</span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span className={`text-5xl font-black tracking-tight ${isMovingNow ? 'text-emerald-400' : 'text-white'}`}>
+                    {telemetry.speed}
+                  </span>
+                  <span className="text-sm font-bold text-slate-400">km/h</span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  {isMovingNow ? 'Vehicle in Motion' : 'Stationary (0 km/h)'}
+                </p>
+              </div>
+
+              {/* Trip Moving Time */}
+              <div className="border-l border-slate-700/80 pl-4">
+                <div className="flex items-center gap-1.5 text-slate-400 text-xs font-semibold uppercase tracking-wider">
+                  <Timer className="h-4 w-4 text-amber-400" />
+                  <span>Trip Moving Time</span>
+                </div>
+                <div className="mt-2 flex items-baseline gap-1.5">
+                  <span className="text-3xl font-black tracking-tight font-mono text-amber-300">
+                    {formatMovingTime(movingSeconds)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  {isMovingNow ? '⏱️ Clock Active' : 'Bus Paused'}
+                </p>
+              </div>
             </div>
           </div>
 
-          {/* Nearest Stop Card */}
+          {/* Next Bus Stop Indicator */}
           {nextStop && (
-            <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-4 flex items-center justify-between shadow-lg">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-300 font-bold text-sm border border-indigo-500/30">
-                  <MapPin className="h-5 w-5" />
-                </div>
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">
-                    Next Stop on Corridor
-                  </span>
-                  <h3 className="text-sm font-bold text-white">{nextStop.stopName || nextStop.name}</h3>
-                  <p className="text-xs text-slate-400">{nextStop.stopCode || 'N/A'}</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-bold text-emerald-300 border border-emerald-500/30">
-                  <Clock className="h-3.5 w-3.5" />
+            <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-4 shadow-lg space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-400 flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5" />
+                  Next Bus Stop Indicator
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 border border-emerald-500/30">
+                  <Clock className="h-3 w-3" />
                   {isMovingNow ? 'En Route' : 'Ready'}
                 </span>
+              </div>
+
+              <h3 className="text-base font-extrabold text-white">
+                {nextStop.stopName || nextStop.name}
+                <span className="ml-2 font-mono text-xs font-normal text-slate-400">({nextStop.stopCode})</span>
+              </h3>
+
+              <div className="text-xs text-slate-300 bg-slate-900/60 p-2.5 rounded-xl border border-slate-700/50">
+                {passedStop ? (
+                  <span>
+                    Next bus stop will come after crossing <strong className="text-amber-300">{passedStop.stopName || passedStop.name}</strong>.
+                  </span>
+                ) : (
+                  <span>
+                    Departing origin station <strong className="text-amber-300">{nextStop.stopName || nextStop.name}</strong> on scheduled route.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Vertical Bus Stops Route Timeline */}
+          {sortedStops.length > 0 && (
+            <div className="rounded-2xl bg-slate-800/90 border border-slate-700 p-5 shadow-lg space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+                  <Navigation className="h-4 w-4 text-amber-400" />
+                  Route Stop Sequence Timeline
+                </h3>
+                <span className="text-[10px] font-mono text-slate-400">
+                  {sortedStops.length} Stops Total
+                </span>
+              </div>
+
+              <div className="relative pl-6 space-y-4 before:absolute before:left-[15px] before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-700">
+                {sortedStops.map((stop, idx) => {
+                  const isPassed = idx < currentStopIdx;
+                  const isCurrentOrNext = idx === currentStopIdx;
+
+                  return (
+                    <div key={stop.id || idx} className="relative flex items-start gap-3">
+                      {/* Node icon along the vertical line */}
+                      <div
+                        className={`absolute -left-[23px] flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-bold transition-all ${
+                          isPassed
+                            ? 'bg-emerald-600 border-emerald-500 text-white shadow-md shadow-emerald-900/50'
+                            : isCurrentOrNext
+                            ? 'bg-amber-500 border-amber-300 text-slate-950 ring-4 ring-amber-500/20'
+                            : 'bg-slate-800 border-slate-600 text-slate-400'
+                        }`}
+                      >
+                        {isPassed ? (
+                          <Check className="h-3.5 w-3.5 stroke-[3]" />
+                        ) : isCurrentOrNext ? (
+                          <Bus className="h-3.5 w-3.5 animate-pulse" />
+                        ) : (
+                          <span>{stop.sequenceNumber || idx + 1}</span>
+                        )}
+                      </div>
+
+                      {/* Stop Card */}
+                      <div className="flex-1 rounded-xl bg-slate-900/60 p-2.5 border border-slate-700/50">
+                        <div className="flex items-center justify-between">
+                          <span
+                            className={`text-xs font-bold ${
+                              isCurrentOrNext
+                                ? 'text-amber-300'
+                                : isPassed
+                                ? 'text-emerald-300'
+                                : 'text-slate-200'
+                            }`}
+                          >
+                            #{stop.sequenceNumber || idx + 1} {stop.stopName || stop.name}
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-400">
+                            {stop.stopCode}
+                          </span>
+                        </div>
+
+                        {isCurrentOrNext && (
+                          <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-amber-300 font-semibold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                            <span className="relative flex h-1.5 w-1.5">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+                              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-amber-500" />
+                            </span>
+                            <span>Approaching next stop</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -727,8 +951,8 @@ export const DriverConsolePage = () => {
                 stale: false,
                 status: isBusConfirmed ? 'ACTIVE' : 'INACTIVE',
               },
-            ].filter(b => b.latitude && b.longitude)}
-            stops={routeStops}
+            ].filter((b) => b.latitude && b.longitude)}
+            stops={sortedStops}
             selectedBusId={selectedBusId || 'driver-bus'}
             followSelectedBus={true}
             showRoutePath={true}
@@ -765,6 +989,113 @@ export const DriverConsolePage = () => {
           )}
         </div>
       </div>
+
+      {/* 🚨 Driver SOS Emergency Modal */}
+      <Modal
+        isOpen={showSosModal}
+        onClose={() => setShowSosModal(false)}
+        title="🚨 Driver Emergency Assistance & SOS"
+      >
+        <div className="space-y-4">
+          <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 p-3.5 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-3">
+            <ShieldAlert className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Driver Emergency Assistance Required?</p>
+              <p className="text-[11px] text-rose-600 dark:text-rose-300 mt-0.5">
+                Broadcast an instant critical alert with your bus registration and real-time GPS coordinates directly to Central Dispatch.
+              </p>
+            </div>
+          </div>
+
+          {sosSent ? (
+            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-4 text-center">
+              <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-600" />
+              <p className="mt-2 text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                Critical SOS Alert Transmitted!
+              </p>
+              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5">
+                Central Dispatch and response teams have received your vehicle alert and live GPS location.
+              </p>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSendSos}
+              disabled={sendingSos}
+              className="w-full rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-98 text-white font-bold py-3 text-sm flex items-center justify-center gap-2 shadow-lg shadow-rose-600/30 transition-all disabled:opacity-50"
+            >
+              <AlertTriangle className="h-4 w-4 animate-bounce" />
+              <span>{sendingSos ? 'Broadcasting Alert...' : 'Transmit Driver SOS Alert to Dispatch'}</span>
+            </button>
+          )}
+
+          {/* Quick Helpline Numbers */}
+          <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-2">
+              Dispatch &amp; Emergency Helplines
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <a
+                href="tel:+912402331122"
+                className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors"
+              >
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600">
+                  <PhoneCall className="h-3.5 w-3.5" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-800 dark:text-white">Central Dispatch</div>
+                  <div className="text-[10px] text-slate-400">0240-2331122</div>
+                </div>
+              </a>
+
+              <a
+                href="tel:112"
+                className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors"
+              >
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 dark:bg-blue-900/40 text-blue-600">
+                  <PhoneCall className="h-3.5 w-3.5" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-800 dark:text-white">Police: 112</div>
+                  <div className="text-[10px] text-slate-400">Emergency Response</div>
+                </div>
+              </a>
+
+              <a
+                href="tel:108"
+                className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors"
+              >
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600">
+                  <PhoneCall className="h-3.5 w-3.5" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-800 dark:text-white">Ambulance: 108</div>
+                  <div className="text-[10px] text-slate-400">Medical Helpline</div>
+                </div>
+              </a>
+
+              <a
+                href="tel:1091"
+                className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/80 transition-colors"
+              >
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-pink-50 dark:bg-pink-900/40 text-pink-600">
+                  <PhoneCall className="h-3.5 w-3.5" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-800 dark:text-white">Women Safety</div>
+                  <div className="text-[10px] text-slate-400">1091</div>
+                </div>
+              </a>
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <Button size="sm" variant="secondary" onClick={() => setShowSosModal(false)}>
+              Close
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

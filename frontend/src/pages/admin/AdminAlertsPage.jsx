@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AlertTriangle, CheckCircle, ShieldAlert, Bus, MapPin, Clock, Filter, AlertCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle, ShieldAlert, Bus, MapPin, Clock, Filter, AlertCircle, Trash2 } from 'lucide-react';
 import apiClient from '../../api/client';
 import useTrackingStore from '../../store/useTrackingStore';
 import Card from '../../components/common/Card';
@@ -73,6 +73,18 @@ export const AdminAlertsPage = () => {
       setFormError(err.message || 'Failed to resolve emergency incident');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDeleteAlert = async (id) => {
+    // Optimistic removal so dispatchers can clear immediately
+    setAlerts((prev) => prev.filter((a) => a.id !== id));
+    useTrackingStore.getState().removeAlert(id);
+    try {
+      await apiClient.delete(`/admin/alerts/${id}`);
+    } catch (err) {
+      console.error('Failed to dismiss alert:', err);
+      fetchAlerts();
     }
   };
 
@@ -196,17 +208,28 @@ export const AdminAlertsPage = () => {
                       </span>
                     </td>
                     <td className="px-6 py-3.5 text-right">
-                      {!alert.resolved ? (
+                      <div className="flex items-center justify-end gap-2">
+                        {!alert.resolved ? (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenResolve(alert)}
+                            className="rounded-lg bg-emerald-600 px-3 py-1 font-semibold text-white hover:bg-emerald-700 shadow-sm transition-colors text-[11px]"
+                          >
+                            Resolve
+                          </button>
+                        ) : (
+                          <Badge variant="success" size="sm">Resolved</Badge>
+                        )}
                         <button
                           type="button"
-                          onClick={() => handleOpenResolve(alert)}
-                          className="rounded-lg bg-emerald-600 px-3 py-1 font-semibold text-white hover:bg-emerald-700 shadow-sm transition-colors text-[11px]"
+                          onClick={() => handleDeleteAlert(alert.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-100 transition-colors"
+                          title="Dismiss / Delete Alert"
                         >
-                          Resolve Incident
+                          <Trash2 className="h-3 w-3" />
+                          <span>Dismiss</span>
                         </button>
-                      ) : (
-                        <Badge variant="success" size="sm">Resolved</Badge>
-                      )}
+                      </div>
                     </td>
                   </tr>
                 ))}

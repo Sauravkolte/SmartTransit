@@ -92,7 +92,11 @@ export const AdminDriversPage = () => {
     setSubmitting(true);
     setFormError(null);
     try {
-      await apiClient.post('/admin/drivers', formData);
+      const payload = {
+        ...formData,
+        phone: formData.phone && formData.phone.trim() ? formData.phone.trim() : null,
+      };
+      await apiClient.post('/admin/drivers', payload);
       setIsAddModalOpen(false);
       fetchDrivers();
     } catch (err) {
@@ -227,7 +231,6 @@ export const AdminDriversPage = () => {
                   <th className="px-6 py-3.5">Phone</th>
                   <th className="px-6 py-3.5">License #</th>
                   <th className="px-6 py-3.5">Expiry Date</th>
-                  <th className="px-6 py-3.5">Assigned Bus</th>
                   <th className="px-6 py-3.5">Duty Status</th>
                   <th className="px-6 py-3.5 text-right">Actions</th>
                 </tr>
@@ -251,16 +254,6 @@ export const AdminDriversPage = () => {
                     </td>
                     <td className="px-6 py-3.5 text-slate-600 dark:text-slate-400">
                       {driver.licenseExpiry}
-                    </td>
-                    <td className="px-6 py-3.5 text-slate-600 dark:text-slate-400">
-                      {driver.assignedBusNumber ? (
-                        <span className="flex items-center gap-1 font-semibold text-transit-700 dark:text-transit-300">
-                          <Bus className="h-3.5 w-3.5 text-transit-600" />
-                          {driver.assignedBusNumber}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 italic">Unassigned</span>
-                      )}
                     </td>
                     <td className="px-6 py-3.5">
                       {getStatusBadge(driver.status)}
