@@ -4,8 +4,9 @@ public final class Constants {
 
     private Constants() {}
 
-    // Android emulator alias for localhost is 10.0.2.2
-    public static final String BASE_URL = "http://10.0.2.2:8080/api/v1/";
+    // Android emulator alias for localhost is 10.0.2.2 (or configure custom server URL via SharedPreferences)
+    public static final String SERVER_HOST = "10.0.2.2";
+    public static final String BASE_URL = "http://" + SERVER_HOST + ":8080/api/v1/";
     public static final long API_TIMEOUT_SECONDS = 15;
     public static final long SPLASH_DELAY_MS = 1500;
 

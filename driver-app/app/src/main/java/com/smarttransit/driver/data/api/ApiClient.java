@@ -25,8 +25,14 @@ public class ApiClient {
                 .addInterceptor(loggingInterceptor)
                 .build();
 
+        android.content.SharedPreferences prefs = context.getSharedPreferences(Constants.PREF_NAME, Context.MODE_PRIVATE);
+        String baseUrl = prefs.getString("server_base_url", Constants.BASE_URL);
+        if (!baseUrl.endsWith("/")) {
+            baseUrl += "/";
+        }
+
         retrofit = new Retrofit.Builder()
-                .baseUrl(Constants.BASE_URL)
+                .baseUrl(baseUrl)
                 .client(okHttpClient)
                 .addConverterFactory(GsonConverterFactory.create())
                 .build();
