@@ -1,7 +1,7 @@
 # 🚍 SmartTransit
 
 <p align="center">
-  <strong>Enterprise Real-Time Smart Bus Tracking & Municipal Fleet Operations Platform</strong>
+  <strong>Real-Time Smart Bus Tracking & Fleet Operations Platform</strong>
 </p>
 
 <p align="center">
