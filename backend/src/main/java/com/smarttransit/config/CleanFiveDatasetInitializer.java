@@ -50,13 +50,13 @@ public class CleanFiveDatasetInitializer implements CommandLineRunner {
             """);
 
             jdbcTemplate.execute("""
-                INSERT INTO stops (id, stop_name, stop_code, latitude, longitude, address, landmark, has_shelter, is_accessible, status, deleted, created_at, updated_at)
+                INSERT INTO stops (id, stop_name, stop_code, latitude, longitude, address, landmark, status, deleted, created_at, updated_at)
                 VALUES
-                ('a1000000-0000-0000-0000-000000000001'::uuid, 'Harsul T-Point', 'STOP-001', 19.9126000, 75.3438000, 'Jalgaon Road, Harsul, Chhatrapati Sambhajinagar', 'Near Harsul T-Point Junction', true, true, 'ACTIVE', false, NOW(), NOW()),
-                ('a1000000-0000-0000-0000-000000000002'::uuid, 'Kranti Chowk', 'STOP-002', 19.8762000, 75.3433000, 'Jalna Road, Kranti Chowk, Chhatrapati Sambhajinagar', 'Near Chhatrapati Shivaji Maharaj Statue', true, true, 'ACTIVE', false, NOW(), NOW()),
-                ('a1000000-0000-0000-0000-000000000003'::uuid, 'CIDCO Bus Stand', 'STOP-003', 19.8739000, 75.3663000, 'N-5, CIDCO, Chhatrapati Sambhajinagar', 'Opposite CIDCO Central Hospital', true, true, 'ACTIVE', false, NOW(), NOW()),
-                ('a1000000-0000-0000-0000-000000000004'::uuid, 'Central Bus Stand (CBS)', 'STOP-004', 19.8825000, 75.3285000, 'Station Road, CBS, Chhatrapati Sambhajinagar', 'Main MSRTC Bus Terminal', true, true, 'ACTIVE', false, NOW(), NOW()),
-                ('a1000000-0000-0000-0000-000000000005'::uuid, 'Aurangabad Railway Station', 'STOP-005', 19.8605000, 75.3202000, 'Station Road, Padampura, Chhatrapati Sambhajinagar', 'Main Railway Station Entrance', true, true, 'ACTIVE', false, NOW(), NOW())
+                ('a1000000-0000-0000-0000-000000000001'::uuid, 'Harsul T-Point', 'STOP-001', 19.9126000, 75.3438000, 'Jalgaon Road, Harsul, Chhatrapati Sambhajinagar', 'Near Harsul T-Point Junction', 'ACTIVE', false, NOW(), NOW()),
+                ('a1000000-0000-0000-0000-000000000002'::uuid, 'Kranti Chowk', 'STOP-002', 19.8762000, 75.3433000, 'Jalna Road, Kranti Chowk, Chhatrapati Sambhajinagar', 'Near Chhatrapati Shivaji Maharaj Statue', 'ACTIVE', false, NOW(), NOW()),
+                ('a1000000-0000-0000-0000-000000000003'::uuid, 'CIDCO Bus Stand', 'STOP-003', 19.8739000, 75.3663000, 'N-5, CIDCO, Chhatrapati Sambhajinagar', 'Opposite CIDCO Central Hospital', 'ACTIVE', false, NOW(), NOW()),
+                ('a1000000-0000-0000-0000-000000000004'::uuid, 'Central Bus Stand (CBS)', 'STOP-004', 19.8825000, 75.3285000, 'Station Road, CBS, Chhatrapati Sambhajinagar', 'Main MSRTC Bus Terminal', 'ACTIVE', false, NOW(), NOW()),
+                ('a1000000-0000-0000-0000-000000000005'::uuid, 'Aurangabad Railway Station', 'STOP-005', 19.8605000, 75.3202000, 'Station Road, Padampura, Chhatrapati Sambhajinagar', 'Main Railway Station Entrance', 'ACTIVE', false, NOW(), NOW())
                 ON CONFLICT (id) DO UPDATE SET
                     stop_name = EXCLUDED.stop_name,
                     stop_code = EXCLUDED.stop_code,

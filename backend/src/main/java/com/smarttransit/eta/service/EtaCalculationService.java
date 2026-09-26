@@ -312,6 +312,7 @@ public class EtaCalculationService {
         return response;
     }
 
+    @Transactional(readOnly = true)
     public StopEtaOverviewResponse getStopArrivals(UUID stopId) {
         String key = REDIS_STOP_ETA_PREFIX + stopId;
         try {
@@ -326,6 +327,7 @@ public class EtaCalculationService {
         return calculateStopArrivals(stopId);
     }
 
+    @Transactional(readOnly = true)
     public List<TripEtaResponse> getRouteEtas(UUID routeId) {
         List<Trip> activeTrips = tripRepository.findByRouteIdAndStatus(routeId, TripStatus.IN_PROGRESS);
         List<TripEtaResponse> results = new ArrayList<>();
