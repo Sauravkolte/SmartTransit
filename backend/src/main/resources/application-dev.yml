@@ -51,7 +51,7 @@ app:
     access-expiration-ms: ${JWT_ACCESS_EXPIRATION_MS:900000} # 15 mins
     refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:604800000} # 7 days
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:*}
   gps:
     moving-interval-sec: 5
     stationary-interval-sec: 15
