@@ -9,19 +9,21 @@ spring:
     password: ${DB_PASSWORD:smarttransit_dev_2024}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 5
-      idle-timeout: 300000
-      connection-timeout: 20000
+      maximum-pool-size: 30
+      minimum-idle: 10
+      idle-timeout: 60000
+      connection-timeout: 10000
+      max-lifetime: 1800000
 
   jpa:
+    open-in-view: false
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
       ddl-auto: validate
-    show-sql: true
+    show-sql: false
     properties:
       hibernate:
-        format_sql: true
+        format_sql: false
         jdbc:
           batch_size: 50
         order_inserts: true
@@ -70,6 +72,6 @@ app:
 logging:
   level:
     root: INFO
-    com.smarttransit: DEBUG
-    org.hibernate.SQL: DEBUG
-    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    com.smarttransit: INFO
+    org.hibernate: WARN
+    org.springframework.web: WARN
