@@ -11,7 +11,7 @@ import {
   useMapEvents,
 } from 'react-leaflet';
 import L from 'leaflet';
-import { Bus, Navigation, Gauge, Clock, MapPin, Compass, PlusCircle } from 'lucide-react';
+import { Bus, Navigation, Gauge, Clock, MapPin, Compass } from 'lucide-react';
 import Badge from '../common/Badge';
 
 // Cache OSRM street geometries by coordinate key to avoid redundant network calls
@@ -35,7 +35,7 @@ const MapController = ({ selectedBus, stopsKey, fitCoordinates, followSelectedBu
       lastStopsKeyRef.current = stopsKey;
       try {
         const bounds = L.latLngBounds(fitCoordinates);
-        map.fitBounds(bounds, { padding: [45, 45], maxZoom: 15 });
+        map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
       } catch (e) {
         // ignore bounds error
       }
@@ -60,14 +60,45 @@ const MapClickHandler = ({ onMapClick }) => {
   return null;
 };
 
-// Custom SVG Bus Marker rotated by heading degree
-const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '', isStale = false) => {
-  const isMoving = speed > 1 && !isStale;
-  let color = isMoving ? '#0284c7' : '#eab308'; // Moving (blue) vs Stationary (amber)
-  if (isStale) {
-    color = '#94a3b8'; // Offline (gray)
+// Chalo-style clean circular Blue Bus Marker for Passenger View, or standard Bus Marker for Admin/Driver
+const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '', isStale = false, isPassengerView = false) => {
+  if (isPassengerView) {
+    return L.divIcon({
+      className: 'custom-chalo-bus-marker',
+      html: `
+        <div class="relative flex flex-col items-center justify-center group cursor-pointer">
+          <div class="mb-1 px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-extrabold shadow-md whitespace-nowrap border border-white/20">
+            Bus ${busNumber || '41'}
+          </div>
+          <div class="relative flex items-center justify-center">
+            <div class="flex h-10 w-10 items-center justify-center rounded-full bg-sky-500 text-white shadow-xl border-2 border-white ${
+              isSelected ? 'ring-4 ring-sky-400/50 scale-110' : ''
+            } transition-transform">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="16" height="16" x="4" y="3" rx="2"/>
+                <path d="M4 11h16"/>
+                <path d="M12 3v8"/>
+                <path d="m8 19-2 3"/>
+                <path d="m18 22-2-3"/>
+                <path d="M8 15h.01"/>
+                <path d="M16 15h.01"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+      `,
+      iconSize: [56, 56],
+      iconAnchor: [28, 38],
+      popupAnchor: [0, -36],
+    });
   }
-  const pulse = isMoving
+
+  const isMoving = speed > 1 && !isStale;
+  let color = isMoving ? '#0284c7' : '#d97706';
+  if (isStale) {
+    color = '#64748b';
+  }
+  const pulse = !isStale
     ? '<span class="absolute -top-1 -right-1 flex h-3 w-3"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-sky-400 opacity-75"></span><span class="relative inline-flex rounded-full h-3 w-3 bg-sky-500"></span></span>'
     : '';
 
@@ -75,13 +106,13 @@ const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '
     className: 'custom-bus-marker',
     html: `
       <div class="relative flex flex-col items-center justify-center">
-        <div class="mb-0.5 px-1.5 py-0.5 rounded-full bg-slate-900/90 text-[10px] font-bold text-white shadow whitespace-nowrap">
+        <div class="mb-0.5 px-2 py-0.5 rounded-full bg-slate-900/95 text-[10px] font-extrabold text-white shadow-md whitespace-nowrap">
           ${busNumber || 'Bus'} ${isMoving ? `· ${Math.round(speed)} km/h` : ''}
         </div>
         <div class="relative flex items-center justify-center">
           <div style="transform: rotate(${heading}deg); transition: transform 0.5s ease-out;" 
                class="flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-xl border-2 ${
-                 isSelected ? 'border-transit-600 ring-4 ring-transit-400/40' : 'border-slate-300'
+                 isSelected ? 'border-indigo-600 ring-4 ring-indigo-400/40' : 'border-slate-300'
                }">
             <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.2 6 18.2 6H5.8C4.8 6 3.9 6.8 3.6 7.8l-1.4 5c-.1.4-.2.8-.2 1.2 0 .4.1.8.2 1.2C2.5 16.3 3 18 3 18h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/>
@@ -97,7 +128,7 @@ const createBusIcon = (heading = 0, isSelected = false, speed = 0, busNumber = '
   });
 };
 
-// Small Blue Human/Person SVG Icon for User Location (No blinking, no coordinate numbers)
+// Small Blue Human/Person SVG Icon for User Location
 const createUserLocationIcon = () => {
   return L.divIcon({
     className: 'custom-user-marker',
@@ -116,8 +147,47 @@ const createUserLocationIcon = () => {
   });
 };
 
-// Bus Stop Marker Icon with inline ETA badge
-const createStopIcon = (sequence = 1, isSelected = false, etaMinutes = undefined) => {
+// Bus Stop Marker Icon:
+// - In Passenger View (Chalo style): Clean small white circle with dark border (o), NO bus number or stop number inside!
+//   If `showCallout` is true (e.g. for the active/approaching stop), renders the Chalo speech bubble `📶 3 Min` above the dot.
+// - In Admin/Driver View: Numbered circle (1, 2, 3...)
+const createStopIcon = ({
+  sequence = 1,
+  isSelected = false,
+  etaMinutes = undefined,
+  isPassengerView = false,
+  showCallout = false,
+}) => {
+  if (isPassengerView) {
+    const calloutBubble =
+      showCallout && etaMinutes !== undefined
+        ? `
+          <div class="mb-1.5 relative bg-white rounded-xl px-3 py-1.5 shadow-xl border border-slate-200 flex items-center gap-1.5 whitespace-nowrap">
+            <svg class="w-4 h-4 text-sky-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/>
+            </svg>
+            <span class="text-sky-600 font-extrabold text-xs tracking-tight">${etaMinutes} Min</span>
+            <div class="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-white border-r border-b border-slate-200 rotate-45"></div>
+          </div>
+        `
+        : '';
+
+    return L.divIcon({
+      className: 'custom-chalo-stop-dot',
+      html: `
+        <div class="flex flex-col items-center justify-end">
+          ${calloutBubble}
+          <div class="h-3.5 w-3.5 rounded-full bg-white border-[3px] ${
+            isSelected || showCallout ? 'border-sky-600 scale-125 ring-4 ring-sky-500/25' : 'border-slate-900'
+          } shadow-sm transition-transform"></div>
+        </div>
+      `,
+      iconSize: [80, showCallout ? 54 : 18],
+      iconAnchor: [40, showCallout ? 47 : 9],
+      popupAnchor: [0, showCallout ? -45 : -10],
+    });
+  }
+
   const etaBadge =
     etaMinutes !== undefined
       ? `<div class="mt-0.5 px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold shadow-sm whitespace-nowrap border border-emerald-200">
@@ -171,6 +241,7 @@ export const LiveFleetMap = ({
   userLocation = null,
   selectedBusId = null,
   selectedStopId = null,
+  calloutStopId = null,
   onSelectBus = () => {},
   onSelectStop = () => {},
   onLocateMe = null,
@@ -183,6 +254,7 @@ export const LiveFleetMap = ({
   center = [19.8762, 75.3433],
   zoom = 13,
   className = 'h-full w-full',
+  isPassengerView = false,
 }) => {
   const [streetPath, setStreetPath] = useState(null);
   const selectedBus = buses.find((b) => b.busId === selectedBusId);
@@ -231,7 +303,6 @@ export const LiveFleetMap = ({
         const data = await response.json();
 
         if (!cancelled && data?.routes?.[0]?.geometry?.coordinates?.length > 1) {
-          // Convert GeoJSON [lng, lat] to Leaflet [lat, lng]
           const roadLatLngs = data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
           osrmRouteCache.set(stopsKey, roadLatLngs);
           setStreetPath(roadLatLngs);
@@ -253,14 +324,14 @@ export const LiveFleetMap = ({
     return () => {
       cancelled = true;
     };
-  }, [stopsKey, showRoutePath, routePolyline]);
+  }, [stopsKey, showRoutePath, routePolyline, orderedStops, onRoadGeometryLoaded]);
 
   const fitCoordinates = React.useMemo(() => {
-    if (orderedStops.length > 1) {
+    if (orderedStops.length > 1 && showRoutePath) {
       return orderedStops.map((s) => [s.latitude, s.longitude]);
     }
     return null;
-  }, [orderedStops]);
+  }, [orderedStops, showRoutePath]);
 
   return (
     <div className={`relative ${className}`}>
@@ -284,21 +355,33 @@ export const LiveFleetMap = ({
 
         {onMapClick && <MapClickHandler onMapClick={onMapClick} />}
 
-        {/* Real Road-Following Route Path */}
+        {/* Chalo-Style Route Path (Dark outer casing + crisp inner path) */}
         {showRoutePath && streetPath && streetPath.length > 1 && (
           <>
             <Polyline
               positions={streetPath}
-              pathOptions={{ color: '#1e1b4b', weight: 8, opacity: 0.35, lineCap: 'round', lineJoin: 'round' }}
+              pathOptions={{
+                color: '#0f172a',
+                weight: isPassengerView ? 7 : 8,
+                opacity: isPassengerView ? 0.9 : 0.35,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
             />
             <Polyline
               positions={streetPath}
-              pathOptions={{ color: '#4f46e5', weight: 5, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }}
+              pathOptions={{
+                color: isPassengerView ? '#38bdf8' : '#4f46e5',
+                weight: isPassengerView ? 3 : 5,
+                opacity: 0.95,
+                lineCap: 'round',
+                lineJoin: 'round',
+              }}
             />
           </>
         )}
 
-        {/* User Live GPS Location (Small Blue Human Icon) */}
+        {/* User Live GPS Location */}
         {userLocation && Array.isArray(userLocation) && (
           <>
             <Circle
@@ -325,7 +408,7 @@ export const LiveFleetMap = ({
           </>
         )}
 
-        {/* Draft New Bus Stop Pin (when user clicks on map to mark a new stop) */}
+        {/* Draft New Bus Stop Pin */}
         {draftStopLocation && draftStopLocation.latitude && draftStopLocation.longitude && (
           <Marker
             position={[draftStopLocation.latitude, draftStopLocation.longitude]}
@@ -347,55 +430,37 @@ export const LiveFleetMap = ({
           if (!stop.latitude || !stop.longitude) return null;
           const isSelected = stop.id === selectedStopId;
           const sequence = stop.sequenceNumber || stop.sequence || idx + 1;
+          const showCallout = isPassengerView && (stop.id === calloutStopId || isSelected) && Boolean(selectedBusId);
 
           return (
             <Marker
               key={stop.id || `stop-${idx}`}
               position={[stop.latitude, stop.longitude]}
-              icon={createStopIcon(sequence, isSelected, stop.etaMinutes)}
+              icon={createStopIcon({
+                sequence,
+                isSelected,
+                etaMinutes: stop.etaMinutes,
+                isPassengerView,
+                showCallout,
+              })}
               eventHandlers={{
                 click: () => onSelectStop(stop),
               }}
             >
-              <Tooltip direction="top" offset={[0, -20]} opacity={0.95}>
-                <div className="font-semibold text-xs text-slate-800">
-                  #{sequence} {stop.stopName || stop.name} <span className="text-slate-500 font-mono text-[10px]">({stop.stopCode || `STP-${sequence}`})</span>
+              <Tooltip direction="top" offset={[0, -12]} opacity={0.95}>
+                <div className="font-bold text-xs text-slate-800">
+                  {isPassengerView ? stop.stopName || stop.name : `#${sequence} ${stop.stopName || stop.name}`}
                 </div>
               </Tooltip>
-              <Popup>
-                <div className="p-2 min-w-[200px]">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-1.5">
-                    <span className="font-bold text-sm text-slate-800">
-                      Stop #{sequence}: {stop.stopName || stop.name}
-                    </span>
-                    <Badge variant="primary" size="sm">
-                      {stop.stopCode || `STP-${sequence}`}
-                    </Badge>
-                  </div>
-                  {stop.address && <p className="text-xs text-slate-500 mb-2">{stop.address}</p>}
-                  {stop.etaMinutes !== undefined && (
-                    <div className="flex items-center gap-1 text-xs text-emerald-600 font-semibold bg-emerald-50 px-2 py-1 rounded-lg">
-                      <Clock className="h-3.5 w-3.5" />
-                      <span>Next Bus: ~{stop.etaMinutes} mins</span>
-                    </div>
-                  )}
-                </div>
-              </Popup>
             </Marker>
           );
         })}
 
-        {/* Active Fleet Buses */}
+        {/* Active Online Buses */}
         {buses.map((bus) => {
           if (!bus.latitude || !bus.longitude) return null;
           const isSelected = bus.busId === selectedBusId;
-          const lastUpdate = bus.updatedAt || bus.recordedAt;
-          const isStale =
-            bus.stale !== undefined
-              ? bus.stale
-              : lastUpdate
-              ? Date.now() - new Date(lastUpdate).getTime() > 2 * 60 * 1000
-              : true;
+          const isStale = bus.stale === true;
           const effectiveSpeed = isStale ? 0 : bus.speed || 0;
           const isMoving = !isStale && effectiveSpeed > 1;
 
@@ -408,57 +473,31 @@ export const LiveFleetMap = ({
                 isSelected,
                 effectiveSpeed,
                 bus.busNumber || bus.registrationNumber,
-                isStale
+                isStale,
+                isPassengerView
               )}
               eventHandlers={{
                 click: () => onSelectBus(bus.busId),
               }}
             >
-              <Popup className="custom-bus-popup">
-                <div className="p-2 min-w-[210px]">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2">
-                    <span className="font-bold text-sm text-slate-900">
-                      Bus {bus.busNumber || bus.registrationNumber || 'Active'}
-                    </span>
-                    <Badge variant={isStale ? 'secondary' : isMoving ? 'success' : 'warning'} size="sm">
-                      {isStale ? 'Offline' : isMoving ? 'Moving' : 'Stationary'}
-                    </Badge>
-                  </div>
-
-                  <div className="space-y-1.5 text-xs text-slate-600">
-                    <div className="flex items-center gap-2">
-                      <Gauge className="h-3.5 w-3.5 text-slate-400" />
-                      <span>
-                        Speed: <strong>{isMoving ? `${Math.round(effectiveSpeed)} km/h` : '0 km/h (Stationary)'}</strong>
+              {!isPassengerView && (
+                <Popup className="custom-bus-popup">
+                  <div className="p-2 min-w-[210px]">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2">
+                      <span className="font-extrabold text-sm text-slate-900">
+                        Bus {bus.busNumber || bus.registrationNumber || 'Active'}
                       </span>
+                      <Badge variant="success" size="sm">
+                        ONLINE
+                      </Badge>
                     </div>
-
-                    {isMoving && (
-                      <div className="flex items-center gap-2">
-                        <Navigation className="h-3.5 w-3.5 text-slate-400" />
-                        <span>
-                          Heading: <strong>{Math.round(bus.heading || 0)}&deg;</strong>
-                        </span>
-                      </div>
-                    )}
-
-                    {bus.routeNumber && (
-                      <div className="flex items-center gap-2">
-                        <Bus className="h-3.5 w-3.5 text-transit-600" />
-                        <span>
-                          Route: <strong>{bus.routeNumber} ({bus.routeName || 'Active Line'})</strong>
-                        </span>
-                      </div>
-                    )}
-
-                    {bus.driverName && (
-                      <div className="flex items-center gap-2 text-slate-500">
-                        <span className="text-[11px]">Pilot: {bus.driverName}</span>
-                      </div>
-                    )}
+                    <div className="space-y-1 text-xs text-slate-600">
+                      <div>Route: <strong>{bus.routeNumber} ({bus.routeName})</strong></div>
+                      <div>Speed: <strong>{Math.round(effectiveSpeed)} km/h</strong></div>
+                    </div>
                   </div>
-                </div>
-              </Popup>
+                </Popup>
+              )}
             </Marker>
           );
         })}
