@@ -14,7 +14,6 @@
   <img src="https://img.shields.io/badge/TailwindCSS-3-38B2AC.svg" alt="Tailwind CSS" />
   <img src="https://img.shields.io/badge/Leaflet-GIS-brightgreen.svg" alt="Leaflet GIS" />
   <img src="https://img.shields.io/badge/Android-SDK%2034-green.svg" alt="Android SDK 34" />
-  <img src="https://img.shields.io/badge/Tests-46%2F46%20Passed-success.svg" alt="Tests" />
 </p>
 
 ---
